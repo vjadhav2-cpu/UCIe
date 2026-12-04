@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1750" viewBox="0 0 1400 1750">
+<title>Check for damage along the way.</title><desc>Electrical transfers can suffer bit errors. A supported CRC-and-retry mechanism helps recover from detected corruption.</desc>
+<rect width="1400" height="1750" fill="#FAFAF6"/>
+<text x="75" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#506578" font-weight="700">UCIe / START FROM ZERO</text>
+<text x="1325" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="end" fill="#506578" font-weight="700">07 / 10</text>
+<text x="75" y="146.2" font-family="DejaVu Sans, sans-serif" font-size="49" text-anchor="start" fill="#122B40" font-weight="700">Check for damage along the way.</text>
+<text x="75" y="207.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">Electrical transfers can suffer bit errors. A supported CRC-and-retry mechanism helps</text>
+<text x="75" y="245.5" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">recover from detected corruption.</text>
+<rect x="75" y="1470" width="1250" height="125" rx="24" fill="white"/>
+<text x="105" y="1507.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="start" fill="#087F75" font-weight="700">THE IDEA TO KEEP</text>
+<text x="105" y="1550.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#122B40" font-weight="400">CRC detects corruption. Retry sends traffic again; CRC itself does not repair it.</text>
+<circle cx="85" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="112" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="139" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="166" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="193" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="220" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="247" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="274" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="301" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="328" cy="1668" r="5" fill="#D9E1E6"/>
+<text x="1325" y="1670.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="end" fill="#506578" font-weight="400">Background: sources B and C on page 10</text>
+<text x="75" y="1717.2" font-family="DejaVu Sans, sans-serif" font-size="14" text-anchor="start" fill="#506578" font-weight="400">Original teaching illustrations. Examples and sizes are schematic.</text>
+<rect x="105" y="340" width="470" height="150" rx="24" fill="#E7F0FE" stroke="#2667C9" stroke-width="2"/>
+<text x="129" y="384.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#2667C9" font-weight="700">SEND</text>
+<text x="129" y="428.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">Data + calculated check bits</text>
+<rect x="825" y="340" width="470" height="150" rx="24" fill="#DFF2EC" stroke="#087F75" stroke-width="2"/>
+<text x="849" y="384.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#087F75" font-weight="700">RECEIVE</text>
+<text x="849" y="428.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">Recalculate and compare</text>
+<polyline points="575,415 815,415" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="815,415 799.0340913899729,423.31202515974667 799.0340913899729,406.68797484025333" fill="#2667C9"/>
+<circle cx="700" cy="415" r="22" fill="#C04343"/>
+<text x="700" y="424.0" font-family="DejaVu Sans, sans-serif" font-size="30" text-anchor="middle" fill="white" font-weight="700">!</text>
+<text x="700" y="540.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="middle" fill="#C04343" font-weight="700">A bit changes</text>
+<text x="700" y="601.0" font-family="DejaVu Sans, sans-serif" font-size="45" text-anchor="middle" fill="#C04343" font-weight="700">0 -&gt; 1</text>
+<polyline points="1060,490 1060,720" fill="none" stroke="#087F75" stroke-width="5"/>
+<polygon points="1060,720 1051.6879748402532,704.0340913899729 1068.3120251597468,704.0340913899729" fill="#087F75"/>
+<rect x="825" y="720" width="470" height="200" rx="24" fill="#FCE7E5"/>
+<text x="1060" y="777.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="middle" fill="#C04343" font-weight="700">Checks do not match</text>
+<text x="1060" y="840.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="middle" fill="#C04343" font-weight="400">Detected error</text>
+<polyline points="825,820 340,820 340,490" fill="none" stroke="#C04343" stroke-width="5"/>
+<polygon points="340,490 348.31202515974667,505.9659086100271 331.68797484025333,505.9659086100271" fill="#C04343"/>
+<text x="550" y="775.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="middle" fill="#C04343" font-weight="700">Request recovery</text>
+<rect x="105" y="1005" width="1190" height="295" rx="24" fill="white"/>
+<text x="145" y="1067.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="start" fill="#2667C9" font-weight="700">CRC</text>
+<text x="145" y="1112.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">Cyclic Redundancy Check: check bits</text>
+<text x="145" y="1147.0" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">calculated from protected data.</text>
+<text x="775" y="1067.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="start" fill="#087F75" font-weight="700">Retry</text>
+<text x="775" y="1112.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">The sender retains traffic so it can</text>
+<text x="775" y="1147.0" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">replay it under the recovery rules.</text>
+<text x="145" y="1248.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">This is the idea behind recovery. Availability and exact rules depend on the mode.</text>
+</svg>

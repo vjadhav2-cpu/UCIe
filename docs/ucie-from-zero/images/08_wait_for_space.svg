@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1750" viewBox="0 0 1400 1750">
+<title>Sometimes the receiver needs time.</title><desc>Incoming traffic may arrive faster than it can be processed. A buffer provides temporary storage.</desc>
+<rect width="1400" height="1750" fill="#FAFAF6"/>
+<text x="75" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#506578" font-weight="700">UCIe / START FROM ZERO</text>
+<text x="1325" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="end" fill="#506578" font-weight="700">08 / 10</text>
+<text x="75" y="146.2" font-family="DejaVu Sans, sans-serif" font-size="49" text-anchor="start" fill="#122B40" font-weight="700">Sometimes the receiver needs time.</text>
+<text x="75" y="207.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">Incoming traffic may arrive faster than it can be processed. A buffer provides temporary</text>
+<text x="75" y="245.5" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">storage.</text>
+<rect x="75" y="1470" width="1250" height="125" rx="24" fill="white"/>
+<text x="105" y="1507.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="start" fill="#087F75" font-weight="700">THE IDEA TO KEEP</text>
+<text x="105" y="1550.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#122B40" font-weight="400">Flow control coordinates sending with available receive capacity.</text>
+<circle cx="85" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="112" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="139" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="166" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="193" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="220" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="247" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="274" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="301" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="328" cy="1668" r="5" fill="#D9E1E6"/>
+<text x="75" y="1717.2" font-family="DejaVu Sans, sans-serif" font-size="14" text-anchor="start" fill="#506578" font-weight="400">Original teaching illustrations. Examples and sizes are schematic.</text>
+<polyline points="145.0,377 145.0,633" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="203.0,377 203.0,633" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="261.0,377 261.0,633" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="319.0,377 319.0,633" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="377.0,377 377.0,633" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="435.0,377 435.0,633" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<rect x="115" y="390" width="350" height="230" rx="20" fill="#2667C9"/>
+<rect x="131" y="406" width="318" height="198" rx="13" fill="#122B40"/>
+<text x="290.0" y="458.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="white" font-weight="700">Sender</text>
+<text x="290.0" y="502.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#DCEBF5" font-weight="400">Has more to send</text>
+<rect x="147.0" y="552" width="83.33333333333333" height="34" rx="5" fill="#2667C9"/>
+<rect x="237.0" y="552" width="83.33333333333333" height="34" rx="5" fill="#2667C9"/>
+<rect x="327.0" y="552" width="83.33333333333333" height="34" rx="5" fill="#2667C9"/>
+<text x="965" y="393.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="#087F75" font-weight="700">Receiver&#x27;s buffer</text>
+<rect x="750" y="445" width="150" height="165" rx="24" fill="#DFF2EC" stroke="#087F75" stroke-width="2"/>
+<text x="825" y="523.4" font-family="DejaVu Sans, sans-serif" font-size="48" text-anchor="middle" fill="#087F75" font-weight="700">A</text>
+<text x="825" y="572.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="middle" fill="#087F75" font-weight="400">occupied</text>
+<rect x="925" y="445" width="150" height="165" rx="24" fill="#DFF2EC" stroke="#087F75" stroke-width="2"/>
+<text x="1000" y="523.4" font-family="DejaVu Sans, sans-serif" font-size="48" text-anchor="middle" fill="#087F75" font-weight="700">B</text>
+<text x="1000" y="572.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="middle" fill="#087F75" font-weight="400">occupied</text>
+<rect x="1100" y="445" width="150" height="165" rx="24" fill="#DFF2EC" stroke="#087F75" stroke-width="2"/>
+<text x="1175" y="523.4" font-family="DejaVu Sans, sans-serif" font-size="48" text-anchor="middle" fill="#087F75" font-weight="700">C</text>
+<text x="1175" y="572.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="middle" fill="#087F75" font-weight="400">occupied</text>
+<polyline points="480,500 700,500" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="700,500 684.0340913899729,508.31202515974667 684.0340913899729,491.68797484025333" fill="#2667C9"/>
+<polyline points="720,460 720,540" fill="none" stroke="#C04343" stroke-width="7"/>
+<text x="605" y="578.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="#C04343" font-weight="700">Wait</text>
+<rect x="125" y="765" width="1150" height="385" rx="24" fill="white"/>
+<circle cx="175" cy="825" r="23" fill="#2667C9"/>
+<text x="175" y="832.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="white" font-weight="700">1</text>
+<text x="225" y="828.6" font-family="DejaVu Sans, sans-serif" font-size="27" text-anchor="start" fill="#122B40" font-weight="700">The buffer is full: hold more traffic upstream.</text>
+<circle cx="175" cy="930" r="23" fill="#087F75"/>
+<text x="175" y="937.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="white" font-weight="700">2</text>
+<text x="225" y="933.6" font-family="DejaVu Sans, sans-serif" font-size="27" text-anchor="start" fill="#122B40" font-weight="700">The receiver processes an entry and frees space.</text>
+<circle cx="175" cy="1035" r="23" fill="#A7620E"/>
+<text x="175" y="1042.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="white" font-weight="700">3</text>
+<text x="225" y="1038.6" font-family="DejaVu Sans, sans-serif" font-size="27" text-anchor="start" fill="#122B40" font-weight="700">Sending resumes when the applicable rules allow it.</text>
+<text x="145" y="1260.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#506578" font-weight="400">The technical name is flow control. Some interfaces account for capacity with credits.</text>
+<text x="145" y="1296.25" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#506578" font-weight="400">Others use handshake signals. The exact mechanism depends on the protocol and</text>
+<text x="145" y="1332.5" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#506578" font-weight="400">interface.</text>
+<text x="145" y="1406.8" font-family="DejaVu Sans, sans-serif" font-size="21" text-anchor="start" fill="#122B40" font-weight="400">This queue illustrates the concept; it is not a UCIe wire-level signaling diagram.</text>
+</svg>

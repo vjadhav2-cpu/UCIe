@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1750" viewBox="0 0 1400 1750">
+<title>Now follow the complete journey.</title><desc>Return to our example: A asks for the value at location 12. B accesses memory and sends back 42.</desc>
+<rect width="1400" height="1750" fill="#FAFAF6"/>
+<text x="75" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#506578" font-weight="700">UCIe / START FROM ZERO</text>
+<text x="1325" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="end" fill="#506578" font-weight="700">09 / 10</text>
+<text x="75" y="146.2" font-family="DejaVu Sans, sans-serif" font-size="49" text-anchor="start" fill="#122B40" font-weight="700">Now follow the complete journey.</text>
+<text x="75" y="207.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">Return to our example: A asks for the value at location 12. B accesses memory and sends</text>
+<text x="75" y="245.5" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">back 42.</text>
+<rect x="75" y="1470" width="1250" height="125" rx="24" fill="white"/>
+<text x="105" y="1507.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="start" fill="#087F75" font-weight="700">THE IDEA TO KEEP</text>
+<text x="105" y="1550.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#122B40" font-weight="400">Both ends prepare, transfer, check, and interpret traffic to complete an operation.</text>
+<circle cx="85" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="112" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="139" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="166" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="193" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="220" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="247" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="274" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="301" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="328" cy="1668" r="5" fill="#D9E1E6"/>
+<text x="75" y="1717.2" font-family="DejaVu Sans, sans-serif" font-size="14" text-anchor="start" fill="#506578" font-weight="400">Original teaching illustrations. Examples and sizes are schematic.</text>
+<rect x="90" y="325" width="500" height="900" rx="24" fill="#E7F0FE"/>
+<rect x="810" y="325" width="500" height="900" rx="24" fill="#DFF2EC"/>
+<text x="340" y="388.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="#2667C9" font-weight="700">CHIPLET A</text>
+<text x="1060" y="388.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="#087F75" font-weight="700">CHIPLET B</text>
+<rect x="125" y="465" width="430" height="150" rx="24" fill="white"/>
+<text x="340" y="517.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="middle" fill="#2667C9" font-weight="700">Request / response</text>
+<text x="340" y="571.0" font-family="DejaVu Sans, sans-serif" font-size="20" text-anchor="middle" fill="#122B40" font-weight="400">Give meaning to the traffic</text>
+<rect x="845" y="465" width="430" height="150" rx="24" fill="white"/>
+<text x="1060" y="517.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="middle" fill="#087F75" font-weight="700">Request / response</text>
+<text x="1060" y="571.0" font-family="DejaVu Sans, sans-serif" font-size="20" text-anchor="middle" fill="#122B40" font-weight="400">Give meaning to the traffic</text>
+<rect x="125" y="715" width="430" height="150" rx="24" fill="white"/>
+<text x="340" y="767.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="middle" fill="#2667C9" font-weight="700">Adapter</text>
+<text x="340" y="821.0" font-family="DejaVu Sans, sans-serif" font-size="20" text-anchor="middle" fill="#122B40" font-weight="400">Manage supported link functions</text>
+<rect x="845" y="715" width="430" height="150" rx="24" fill="white"/>
+<text x="1060" y="767.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="middle" fill="#087F75" font-weight="700">Adapter</text>
+<text x="1060" y="821.0" font-family="DejaVu Sans, sans-serif" font-size="20" text-anchor="middle" fill="#122B40" font-weight="400">Manage supported link functions</text>
+<rect x="125" y="965" width="430" height="150" rx="24" fill="white"/>
+<text x="340" y="1017.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="middle" fill="#2667C9" font-weight="700">PHY</text>
+<text x="340" y="1071.0" font-family="DejaVu Sans, sans-serif" font-size="20" text-anchor="middle" fill="#122B40" font-weight="400">Turn data into or from signals</text>
+<rect x="845" y="965" width="430" height="150" rx="24" fill="white"/>
+<text x="1060" y="1017.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="middle" fill="#087F75" font-weight="700">PHY</text>
+<text x="1060" y="1071.0" font-family="DejaVu Sans, sans-serif" font-size="20" text-anchor="middle" fill="#122B40" font-weight="400">Turn data into or from signals</text>
+<polyline points="295,615 295,715" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="295,715 286.68797484025333,699.0340913899729 303.31202515974667,699.0340913899729" fill="#2667C9"/>
+<polyline points="295,865 295,965" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="295,965 286.68797484025333,949.0340913899729 303.31202515974667,949.0340913899729" fill="#2667C9"/>
+<polyline points="555,1020 845,1020" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="845,1020 829.0340913899729,1028.3120251597468 829.0340913899729,1011.6879748402533" fill="#2667C9"/>
+<polyline points="1015,965 1015,865" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="1015,865 1023.3120251597467,880.9659086100271 1006.6879748402533,880.9659086100271" fill="#2667C9"/>
+<polyline points="1015,715 1015,615" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="1015,615 1023.3120251597467,630.9659086100271 1006.6879748402533,630.9659086100271" fill="#2667C9"/>
+<polyline points="1105,615 1105,715" fill="none" stroke="#A7620E" stroke-width="5"/>
+<polygon points="1105,715 1096.6879748402532,699.0340913899729 1113.3120251597468,699.0340913899729" fill="#A7620E"/>
+<polyline points="1105,865 1105,965" fill="none" stroke="#A7620E" stroke-width="5"/>
+<polygon points="1105,965 1096.6879748402532,949.0340913899729 1113.3120251597468,949.0340913899729" fill="#A7620E"/>
+<polyline points="845,1085 555,1085" fill="none" stroke="#A7620E" stroke-width="5"/>
+<polygon points="555,1085 570.9659086100271,1076.6879748402532 570.9659086100271,1093.3120251597468" fill="#A7620E"/>
+<polyline points="385,965 385,865" fill="none" stroke="#A7620E" stroke-width="5"/>
+<polygon points="385,865 393.31202515974667,880.9659086100271 376.68797484025333,880.9659086100271" fill="#A7620E"/>
+<polyline points="385,715 385,615" fill="none" stroke="#A7620E" stroke-width="5"/>
+<polygon points="385,615 393.31202515974667,630.9659086100271 376.68797484025333,630.9659086100271" fill="#A7620E"/>
+<text x="700" y="991.0" font-family="DejaVu Sans, sans-serif" font-size="20" text-anchor="middle" fill="#2667C9" font-weight="700">Read 12</text>
+<text x="700" y="1136.0" font-family="DejaVu Sans, sans-serif" font-size="20" text-anchor="middle" fill="#A7620E" font-weight="700">Value 42</text>
+<text x="700" y="1196.0" font-family="DejaVu Sans, sans-serif" font-size="20" text-anchor="middle" fill="#122B40" font-weight="400">Package connection</text>
+<rect x="125" y="1270" width="1150" height="145" rx="24" fill="white"/>
+<text x="160" y="1318.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">Blue: the read request travels from A to B.</text>
+<text x="160" y="1351.75" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">Gold: the response carrying 42 travels from B to A.</text>
+<text x="160" y="1385.1000000000001" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">B&#x27;s memory-access logic performs the read after interpreting the request.</text>
+</svg>

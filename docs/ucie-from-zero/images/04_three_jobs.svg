@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1750" viewBox="0 0 1400 1750">
+<title>Three jobs make the link work.</title><desc>UCIe separates the work into layers. Meet each job before learning its technical name.</desc>
+<rect width="1400" height="1750" fill="#FAFAF6"/>
+<text x="75" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#506578" font-weight="700">UCIe / START FROM ZERO</text>
+<text x="1325" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="end" fill="#506578" font-weight="700">04 / 10</text>
+<text x="75" y="146.2" font-family="DejaVu Sans, sans-serif" font-size="49" text-anchor="start" fill="#122B40" font-weight="700">Three jobs make the link work.</text>
+<text x="75" y="207.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">UCIe separates the work into layers. Meet each job before learning its technical name.</text>
+<rect x="75" y="1470" width="1250" height="125" rx="24" fill="white"/>
+<text x="105" y="1507.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="start" fill="#087F75" font-weight="700">THE IDEA TO KEEP</text>
+<text x="105" y="1550.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#122B40" font-weight="400">The protocol gives meaning, the adapter manages the link, and the PHY handles signals.</text>
+<circle cx="85" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="112" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="139" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="166" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="193" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="220" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="247" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="274" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="301" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="328" cy="1668" r="5" fill="#D9E1E6"/>
+<text x="1325" y="1670.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="end" fill="#506578" font-weight="400">Background: source C on page 10</text>
+<text x="75" y="1717.2" font-family="DejaVu Sans, sans-serif" font-size="14" text-anchor="start" fill="#506578" font-weight="400">Original teaching illustrations. Examples and sizes are schematic.</text>
+<text x="310" y="326.8" font-family="DejaVu Sans, sans-serif" font-size="21" text-anchor="middle" fill="#2667C9" font-weight="700">CHIPLET A / SEND</text>
+<text x="1090" y="326.8" font-family="DejaVu Sans, sans-serif" font-size="21" text-anchor="middle" fill="#087F75" font-weight="700">CHIPLET B / RECEIVE</text>
+<rect x="100" y="385" width="420" height="160" rx="24" fill="#E7F0FE"/>
+<text x="310" y="435.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#2667C9" font-weight="700">Give the message meaning</text>
+<text x="310" y="497.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#122B40" font-weight="400">Protocol layer</text>
+<rect x="880" y="385" width="420" height="160" rx="24" fill="#E7F0FE"/>
+<text x="1090" y="435.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#2667C9" font-weight="700">Give the message meaning</text>
+<text x="1090" y="497.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#122B40" font-weight="400">Protocol layer</text>
+<rect x="100" y="670" width="420" height="160" rx="24" fill="#DFF2EC"/>
+<text x="310" y="720.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#087F75" font-weight="700">Manage link traffic</text>
+<text x="310" y="782.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#122B40" font-weight="400">Die-to-die adapter</text>
+<rect x="880" y="670" width="420" height="160" rx="24" fill="#DFF2EC"/>
+<text x="1090" y="720.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#087F75" font-weight="700">Manage link traffic</text>
+<text x="1090" y="782.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#122B40" font-weight="400">Die-to-die adapter</text>
+<rect x="100" y="955" width="420" height="160" rx="24" fill="#FFF0D3"/>
+<text x="310" y="1005.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#A7620E" font-weight="700">Send or receive signals</text>
+<text x="310" y="1067.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#122B40" font-weight="400">Physical layer / PHY</text>
+<rect x="880" y="955" width="420" height="160" rx="24" fill="#FFF0D3"/>
+<text x="1090" y="1005.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#A7620E" font-weight="700">Send or receive signals</text>
+<text x="1090" y="1067.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#122B40" font-weight="400">Physical layer / PHY</text>
+<polyline points="310,545 310,670" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="310,670 301.68797484025333,654.0340913899729 318.31202515974667,654.0340913899729" fill="#2667C9"/>
+<polyline points="1090,670 1090,545" fill="none" stroke="#087F75" stroke-width="5"/>
+<polygon points="1090,545 1098.3120251597468,560.9659086100271 1081.6879748402532,560.9659086100271" fill="#087F75"/>
+<polyline points="310,830 310,955" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="310,955 301.68797484025333,939.0340913899729 318.31202515974667,939.0340913899729" fill="#2667C9"/>
+<polyline points="1090,955 1090,830" fill="none" stroke="#087F75" stroke-width="5"/>
+<polygon points="1090,830 1098.3120251597468,845.9659086100271 1081.6879748402532,845.9659086100271" fill="#087F75"/>
+<text x="360" y="601.8" font-family="DejaVu Sans, sans-serif" font-size="21" text-anchor="start" fill="#122B40" font-weight="400">FDI</text>
+<text x="1140" y="601.8" font-family="DejaVu Sans, sans-serif" font-size="21" text-anchor="start" fill="#122B40" font-weight="400">FDI</text>
+<text x="360" y="886.8" font-family="DejaVu Sans, sans-serif" font-size="21" text-anchor="start" fill="#122B40" font-weight="400">RDI</text>
+<text x="1140" y="886.8" font-family="DejaVu Sans, sans-serif" font-size="21" text-anchor="start" fill="#122B40" font-weight="400">RDI</text>
+<polyline points="520,1035 880,1035" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="880,1035 864.0340913899729,1043.3120251597468 864.0340913899729,1026.6879748402532" fill="#2667C9"/>
+<text x="700" y="1012.6" font-family="DejaVu Sans, sans-serif" font-size="22" text-anchor="middle" fill="#122B40" font-weight="400">Package wires</text>
+<rect x="130" y="1225" width="1140" height="175" rx="24" fill="white"/>
+<text x="165" y="1276.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">FDI: Flit-aware Die-to-Die Interface (protocol &lt;-&gt; adapter).</text>
+<text x="165" y="1309.75" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">RDI: Raw Die-to-Die Interface (adapter &lt;-&gt; PHY).</text>
+<text x="165" y="1343.1000000000001" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">An interface is the boundary where two blocks exchange signals.</text>
+</svg>

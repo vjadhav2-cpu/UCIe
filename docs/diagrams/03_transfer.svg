@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1480" viewBox="0 0 1200 1480">
+<title>Follow one transfer from A to B</title>
+<desc>Architectural example: a DMA on A copies data into B&#x27;s memory.</desc>
+<rect width="1200" height="1480" fill="white"/>
+<text x="54" y="50.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B" font-weight="700">UCIe BEGINNER GUIDE / FIGURE 03</text>
+<text x="54" y="108.44" font-family="DejaVu Sans, sans-serif" font-size="36" fill="#172B45" font-weight="700">Follow one transfer from A to B</text>
+<text x="54" y="152.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#53657B">Architectural example: a DMA on A copies data into B&#x27;s memory.</text>
+<polyline points="54,182 1146,182" fill="none" stroke="#DEE5ED" stroke-width="2" stroke-linejoin="round"/>
+<rect x="54" y="230" width="336" height="840" rx="15" fill="#EAF3FF" stroke="#3674B5" stroke-width="2"/>
+<text x="76" y="265.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#3674B5" font-weight="700">1  SEND / CHIPLET A</text>
+<rect x="432" y="230" width="336" height="840" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="454" y="265.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#B17A24" font-weight="700">2  FORWARD / SWITCH</text>
+<rect x="810" y="230" width="336" height="840" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2"/>
+<text x="832" y="265.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#27866E" font-weight="700">3  DELIVER / CHIPLET B</text>
+<rect x="74" y="310" width="296" height="125" rx="15" fill="#EAF3FF" stroke="#3674B5" stroke-width="2"/>
+<text x="222.0" y="347.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">DMA + local memory</text>
+<text x="222.0" y="380.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Software starts the copy</text>
+<polyline points="222,435 222,495" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="222,495 216.345448056554,483.2941876694152 227.654551943446,483.2941876694152" fill="#53657B"/>
+<rect x="74" y="495" width="296" height="125" rx="15" fill="#EAF3FF" stroke="#3674B5" stroke-width="2"/>
+<text x="222.0" y="532.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Protocol bridge</text>
+<text x="222.0" y="565.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Encode remote request</text>
+<polyline points="222,620 222,680" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="222,680 216.345448056554,668.2941876694152 227.654551943446,668.2941876694152" fill="#53657B"/>
+<rect x="74" y="680" width="296" height="125" rx="15" fill="#EAF3FF" stroke="#3674B5" stroke-width="2"/>
+<text x="222.0" y="717.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Adapter TX</text>
+<text x="222.0" y="750.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Format and protect traffic</text>
+<polyline points="222,805 222,865" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="222,865 216.345448056554,853.2941876694152 227.654551943446,853.2941876694152" fill="#53657B"/>
+<rect x="74" y="865" width="296" height="125" rx="15" fill="#EAF3FF" stroke="#3674B5" stroke-width="2"/>
+<text x="222.0" y="902.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">PHY + UCIe link</text>
+<text x="222.0" y="935.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Transmit toward switch</text>
+<rect x="452" y="310" width="296" height="125" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="600.0" y="347.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Link receive</text>
+<text x="600.0" y="380.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Terminate incoming link</text>
+<polyline points="600,435 600,495" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="600,495 594.345448056554,483.2941876694152 605.654551943446,483.2941876694152" fill="#53657B"/>
+<rect x="452" y="495" width="296" height="125" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="600.0" y="532.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Parser + ingress FIFO</text>
+<text x="600.0" y="565.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Read destination and wait</text>
+<polyline points="600,620 600,680" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="600,680 594.345448056554,668.2941876694152 605.654551943446,668.2941876694152" fill="#53657B"/>
+<rect x="452" y="680" width="296" height="125" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="600.0" y="717.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Route + arbiter</text>
+<text x="600.0" y="750.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Choose port, then input</text>
+<polyline points="600,805 600,865" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="600,865 594.345448056554,853.2941876694152 605.654551943446,853.2941876694152" fill="#53657B"/>
+<rect x="452" y="865" width="296" height="125" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="600.0" y="902.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Crossbar + egress</text>
+<text x="600.0" y="935.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Forward toward B</text>
+<rect x="830" y="310" width="296" height="125" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2"/>
+<text x="978.0" y="347.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">PHY + adapter RX</text>
+<text x="978.0" y="380.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Receive and check traffic</text>
+<polyline points="978,435 978,495" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="978,495 972.345448056554,483.2941876694152 983.654551943446,483.2941876694152" fill="#53657B"/>
+<rect x="830" y="495" width="296" height="125" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2"/>
+<text x="978.0" y="532.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">CDC + protocol bridge</text>
+<text x="978.0" y="565.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Reconstruct the request</text>
+<polyline points="978,620 978,680" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="978,680 972.345448056554,668.2941876694152 983.654551943446,668.2941876694152" fill="#53657B"/>
+<rect x="830" y="680" width="296" height="125" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2"/>
+<text x="978.0" y="717.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">NoC + controller</text>
+<text x="978.0" y="750.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Issue destination write</text>
+<polyline points="978,805 978,865" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="978,865 972.345448056554,853.2941876694152 983.654551943446,853.2941876694152" fill="#53657B"/>
+<rect x="830" y="865" width="296" height="125" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2"/>
+<text x="978.0" y="902.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Destination memory</text>
+<text x="978.0" y="935.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Store data; return response</text>
+<polyline points="222,990 222,1110 410,1110 410,280 600,280 600,310" fill="none" stroke="#3674B5" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="600,310 594.345448056554,298.2941876694152 605.654551943446,298.2941876694152" fill="#3674B5"/>
+<text x="105" y="1142.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#3674B5">Link A -&gt; switch</text>
+<polyline points="600,990 600,1180 790,1180 790,280 978,280 978,310" fill="none" stroke="#27866E" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="978,310 972.345448056554,298.2941876694152 983.654551943446,298.2941876694152" fill="#27866E"/>
+<text x="565" y="1207.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#27866E">Switch -&gt; link B</text>
+<rect x="54" y="1230" width="1092" height="102" rx="15" fill="#F0F3F6" stroke="#728197" stroke-width="2"/>
+<text x="600.0" y="1267.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Request and response are separate messages</text>
+<text x="600.0" y="1300.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">The return path must preserve response identity, ordering, and completion rules.</text>
+<polyline points="54,1365 1146,1365" fill="none" stroke="#DEE5ED" stroke-width="2" stroke-linejoin="round"/>
+<text x="54" y="1402.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Conceptual view. Read the guide for mode-specific rules and implementation status.</text>
+<text x="1146" y="1447.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B" text-anchor="middle">03 / 07</text>
+</svg>

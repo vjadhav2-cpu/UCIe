@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1750" viewBox="0 0 1400 1750">
+<title>First, make the connection ready.</title><desc>The two endpoints prepare the physical connection and agree on supported operating choices before normal traffic starts.</desc>
+<rect width="1400" height="1750" fill="#FAFAF6"/>
+<text x="75" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#506578" font-weight="700">UCIe / START FROM ZERO</text>
+<text x="1325" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="end" fill="#506578" font-weight="700">06 / 10</text>
+<text x="75" y="146.2" font-family="DejaVu Sans, sans-serif" font-size="49" text-anchor="start" fill="#122B40" font-weight="700">First, make the connection ready.</text>
+<text x="75" y="207.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">The two endpoints prepare the physical connection and agree on supported operating</text>
+<text x="75" y="245.5" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">choices before normal traffic starts.</text>
+<rect x="75" y="1470" width="1250" height="125" rx="24" fill="white"/>
+<text x="105" y="1507.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="start" fill="#087F75" font-weight="700">THE IDEA TO KEEP</text>
+<text x="105" y="1550.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#122B40" font-weight="400">Link startup establishes a usable connection and compatible operating settings.</text>
+<circle cx="85" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="112" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="139" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="166" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="193" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="220" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="247" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="274" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="301" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="328" cy="1668" r="5" fill="#D9E1E6"/>
+<text x="1325" y="1670.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="end" fill="#506578" font-weight="400">Background: source B on page 10</text>
+<text x="75" y="1717.2" font-family="DejaVu Sans, sans-serif" font-size="14" text-anchor="start" fill="#506578" font-weight="400">Original teaching illustrations. Examples and sizes are schematic.</text>
+<rect x="95" y="380" width="370" height="315" rx="24" fill="#E7F0FE"/>
+<circle cx="140" cy="425" r="23" fill="#2667C9"/>
+<text x="140" y="432.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="white" font-weight="700">1</text>
+<text x="130" y="517.2" font-family="DejaVu Sans, sans-serif" font-size="34" text-anchor="start" fill="#2667C9" font-weight="700">Prepare</text>
+<text x="130" y="573.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#506578" font-weight="400">Check and train the</text>
+<text x="130" y="609.25" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#506578" font-weight="400">physical connection.</text>
+<rect x="515" y="380" width="370" height="315" rx="24" fill="#DFF2EC"/>
+<circle cx="560" cy="425" r="23" fill="#087F75"/>
+<text x="560" y="432.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="white" font-weight="700">2</text>
+<text x="550" y="517.2" font-family="DejaVu Sans, sans-serif" font-size="34" text-anchor="start" fill="#087F75" font-weight="700">Agree</text>
+<text x="550" y="573.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#506578" font-weight="400">Exchange capabilities</text>
+<text x="550" y="609.25" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#506578" font-weight="400">and choose supported</text>
+<text x="550" y="645.5" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#506578" font-weight="400">settings.</text>
+<rect x="935" y="380" width="370" height="315" rx="24" fill="#FFF0D3"/>
+<circle cx="980" cy="425" r="23" fill="#A7620E"/>
+<text x="980" y="432.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="white" font-weight="700">3</text>
+<text x="970" y="517.2" font-family="DejaVu Sans, sans-serif" font-size="34" text-anchor="start" fill="#A7620E" font-weight="700">Transfer</text>
+<text x="970" y="573.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#506578" font-weight="400">Begin normal traffic</text>
+<text x="970" y="609.25" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#506578" font-weight="400">when the link is ready.</text>
+<polyline points="470,530 505,530" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="505,530 489.0340913899729,538.3120251597467 489.0340913899729,521.6879748402533" fill="#2667C9"/>
+<polyline points="890,530 925,530" fill="none" stroke="#087F75" stroke-width="5"/>
+<polygon points="925,530 909.0340913899729,538.3120251597467 909.0340913899729,521.6879748402533" fill="#087F75"/>
+<text x="700" y="762.6" font-family="DejaVu Sans, sans-serif" font-size="22" text-anchor="middle" fill="#122B40" font-weight="400">A simplified overview, not an exact state-machine sequence.</text>
+<polyline points="155.0,937 155.0,1188" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="205.0,937 205.0,1188" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="255.0,937 255.0,1188" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="305.0,937 305.0,1188" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="355.0,937 355.0,1188" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="405.0,937 405.0,1188" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<rect x="125" y="950" width="310" height="225" rx="20" fill="#2667C9"/>
+<rect x="141" y="966" width="278" height="193" rx="13" fill="#122B40"/>
+<text x="280.0" y="1018.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="white" font-weight="700">Endpoint A</text>
+<text x="280.0" y="1062.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#DCEBF5" font-weight="400">PHY</text>
+<rect x="157.0" y="1107" width="70.0" height="34" rx="5" fill="#2667C9"/>
+<rect x="233.66666666666669" y="1107" width="70.0" height="34" rx="5" fill="#2667C9"/>
+<rect x="310.33333333333337" y="1107" width="70.0" height="34" rx="5" fill="#2667C9"/>
+<polyline points="995.0,937 995.0,1188" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1045.0,937 1045.0,1188" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1095.0,937 1095.0,1188" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1145.0,937 1145.0,1188" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1195.0,937 1195.0,1188" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1245.0,937 1245.0,1188" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<rect x="965" y="950" width="310" height="225" rx="20" fill="#087F75"/>
+<rect x="981" y="966" width="278" height="193" rx="13" fill="#122B40"/>
+<text x="1120.0" y="1018.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="white" font-weight="700">Endpoint B</text>
+<text x="1120.0" y="1062.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#DCEBF5" font-weight="400">PHY</text>
+<rect x="997.0" y="1107" width="70.0" height="34" rx="5" fill="#087F75"/>
+<rect x="1073.6666666666667" y="1107" width="70.0" height="34" rx="5" fill="#087F75"/>
+<rect x="1150.3333333333333" y="1107" width="70.0" height="34" rx="5" fill="#087F75"/>
+<polyline points="450,1025 950,1025" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polyline points="450,1055 950,1055" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polyline points="450,1085 950,1085" fill="none" stroke="#2667C9" stroke-width="5"/>
+<text x="700" y="988.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#2667C9" font-weight="400">Main-band / primary traffic</text>
+<polyline points="450,1150 950,1150" fill="none" stroke="#087F75" stroke-width="4" stroke-dasharray="10 8"/>
+<text x="700" y="1213.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#087F75" font-weight="400">Sideband / management</text>
+<text x="145" y="1339.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">A lane is a physical data path. Several lanes carry information in parallel.</text>
+<text x="145" y="1374.0" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">Sideband supports tasks such as startup coordination and management.</text>
+</svg>

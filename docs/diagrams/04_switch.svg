@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1480" viewBox="0 0 1200 1480">
+<title>Inside the central switch</title>
+<desc>Example: ingress 0, destination 0x2A, routing mask 0100, egress 2.</desc>
+<rect width="1200" height="1480" fill="white"/>
+<text x="54" y="50.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B" font-weight="700">UCIe BEGINNER GUIDE / FIGURE 04</text>
+<text x="54" y="108.44" font-family="DejaVu Sans, sans-serif" font-size="36" fill="#172B45" font-weight="700">Inside the central switch</text>
+<text x="54" y="152.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#53657B">Example: ingress 0, destination 0x2A, routing mask 0100, egress 2.</text>
+<polyline points="54,182 1146,182" fill="none" stroke="#DEE5ED" stroke-width="2" stroke-linejoin="round"/>
+<rect x="54" y="220" width="1092" height="1010" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="76" y="255.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#B17A24" font-weight="700">Data path and the decisions that control it</text>
+<rect x="95" y="300" width="430" height="120" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="310.0" y="337.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Input flit / port 0</text>
+<text x="310.0" y="370.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Project word: 256 bits</text>
+<polyline points="310,420 310,480" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="310,480 304.345448056554,468.2941876694152 315.654551943446,468.2941876694152" fill="#53657B"/>
+<rect x="95" y="480" width="430" height="120" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="310.0" y="517.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Parser</text>
+<text x="310.0" y="550.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Extract type and destination</text>
+<polyline points="310,600 310,660" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="310,660 304.345448056554,648.2941876694152 315.654551943446,648.2941876694152" fill="#53657B"/>
+<rect x="95" y="660" width="430" height="120" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="310.0" y="697.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Ingress FIFO</text>
+<text x="310.0" y="730.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Keep the oldest waiting flit</text>
+<polyline points="310,780 310,840" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="310,840 304.345448056554,828.2941876694152 315.654551943446,828.2941876694152" fill="#53657B"/>
+<rect x="95" y="840" width="430" height="120" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="310.0" y="877.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Crossbar</text>
+<text x="310.0" y="910.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Select the granted input</text>
+<polyline points="310,960 310,1020" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="310,1020 304.345448056554,1008.2941876694152 315.654551943446,1008.2941876694152" fill="#53657B"/>
+<rect x="95" y="1020" width="430" height="120" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="310.0" y="1057.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Egress FIFO + formatter</text>
+<text x="310.0" y="1090.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Present output on port 2</text>
+<rect x="685" y="300" width="410" height="120" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="890.0" y="337.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Routing table</text>
+<text x="890.0" y="370.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">0x2A -&gt; 0100 -&gt; port 2</text>
+<rect x="685" y="510" width="410" height="120" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="890.0" y="547.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Request matrix</text>
+<text x="890.0" y="580.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Which inputs want port 2?</text>
+<rect x="685" y="720" width="410" height="140" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="890.0" y="757.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Round-robin arbiter</text>
+<text x="890.0" y="790.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Choose one waiting input</text>
+<text x="890.0" y="816.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Grant advances on completion</text>
+<polyline points="525,710 600,710 600,360 685,360" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polygon points="685,360 673.2941876694152,365.654551943446 673.2941876694152,354.345448056554" fill="#53657B"/>
+<text x="545" y="462.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Dest ID</text>
+<polyline points="890,420 890,510" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polygon points="890,510 884.345448056554,498.2941876694152 895.654551943446,498.2941876694152" fill="#53657B"/>
+<text x="910" y="462.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Route</text>
+<polyline points="890,630 890,720" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polygon points="890,720 884.345448056554,708.2941876694152 895.654551943446,708.2941876694152" fill="#53657B"/>
+<text x="910" y="672.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Requests</text>
+<polyline points="685,790 620,790 620,900 525,900" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polygon points="525,900 536.7058123305848,894.345448056554 536.7058123305848,905.654551943446" fill="#53657B"/>
+<text x="548" y="877.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Grant</text>
+<rect x="685" y="1020" width="410" height="120" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2"/>
+<text x="890.0" y="1057.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Software / switch CSR</text>
+<text x="890.0" y="1090.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Program and inspect routes</text>
+<polyline points="1095,1040 1125,1040 1125,360 1095,360" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polygon points="1095,360 1106.7058123305849,354.345448056554 1106.7058123305849,365.654551943446" fill="#53657B"/>
+<text x="95" y="1199.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B">Solid arrows: flit data.  Dashed arrows: control or metadata.</text>
+<rect x="54" y="1250" width="1092" height="102" rx="15" fill="#F0F3F6" stroke="#728197" stroke-width="2"/>
+<text x="600.0" y="1287.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Capacity matters</text>
+<text x="600.0" y="1320.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">A full egress must stop forwarding; ingress readiness must reflect available storage.</text>
+<polyline points="54,1365 1146,1365" fill="none" stroke="#DEE5ED" stroke-width="2" stroke-linejoin="round"/>
+<text x="54" y="1402.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Conceptual view. Read the guide for mode-specific rules and implementation status.</text>
+<text x="1146" y="1447.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B" text-anchor="middle">04 / 07</text>
+</svg>

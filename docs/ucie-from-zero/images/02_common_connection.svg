@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1750" viewBox="0 0 1400 1750">
+<title>The chips need shared rules.</title><desc>To exchange information, both ends must agree on how the connection works.</desc>
+<rect width="1400" height="1750" fill="#FAFAF6"/>
+<text x="75" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#506578" font-weight="700">UCIe / START FROM ZERO</text>
+<text x="1325" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="end" fill="#506578" font-weight="700">02 / 10</text>
+<text x="75" y="146.2" font-family="DejaVu Sans, sans-serif" font-size="49" text-anchor="start" fill="#122B40" font-weight="700">The chips need shared rules.</text>
+<text x="75" y="207.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">To exchange information, both ends must agree on how the connection works.</text>
+<rect x="75" y="1470" width="1250" height="125" rx="24" fill="white"/>
+<text x="105" y="1507.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="start" fill="#087F75" font-weight="700">THE IDEA TO KEEP</text>
+<text x="105" y="1550.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#122B40" font-weight="400">UCIe provides a standardized way for chiplets to communicate.</text>
+<circle cx="85" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="112" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="139" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="166" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="193" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="220" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="247" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="274" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="301" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="328" cy="1668" r="5" fill="#D9E1E6"/>
+<text x="1325" y="1670.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="end" fill="#506578" font-weight="400">Background: source A on page 10</text>
+<text x="75" y="1717.2" font-family="DejaVu Sans, sans-serif" font-size="14" text-anchor="start" fill="#506578" font-weight="400">Original teaching illustrations. Examples and sizes are schematic.</text>
+<text x="700" y="403.6" font-family="DejaVu Sans, sans-serif" font-size="92" text-anchor="middle" fill="#2667C9" font-weight="700">UCIe</text>
+<text x="700" y="472.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="middle" fill="#506578" font-weight="400">Universal Chiplet Interconnect Express</text>
+<polyline points="160.0,607 160.0,863" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="218.0,607 218.0,863" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="276.0,607 276.0,863" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="334.0,607 334.0,863" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="392.0,607 392.0,863" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="450.0,607 450.0,863" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<rect x="130" y="620" width="350" height="230" rx="20" fill="#2667C9"/>
+<rect x="146" y="636" width="318" height="198" rx="13" fill="#122B40"/>
+<text x="305.0" y="688.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="white" font-weight="700">Chiplet A</text>
+<text x="305.0" y="732.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#DCEBF5" font-weight="400">Sender or receiver</text>
+<rect x="162.0" y="782" width="83.33333333333333" height="34" rx="5" fill="#2667C9"/>
+<rect x="252.0" y="782" width="83.33333333333333" height="34" rx="5" fill="#2667C9"/>
+<rect x="342.0" y="782" width="83.33333333333333" height="34" rx="5" fill="#2667C9"/>
+<polyline points="950.0,607 950.0,863" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1008.0,607 1008.0,863" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1066.0,607 1066.0,863" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1124.0,607 1124.0,863" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1182.0,607 1182.0,863" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1240.0,607 1240.0,863" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<rect x="920" y="620" width="350" height="230" rx="20" fill="#087F75"/>
+<rect x="936" y="636" width="318" height="198" rx="13" fill="#122B40"/>
+<text x="1095.0" y="688.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="white" font-weight="700">Chiplet B</text>
+<text x="1095.0" y="732.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#DCEBF5" font-weight="400">Sender or receiver</text>
+<rect x="952.0" y="782" width="83.33333333333333" height="34" rx="5" fill="#087F75"/>
+<rect x="1042.0" y="782" width="83.33333333333333" height="34" rx="5" fill="#087F75"/>
+<rect x="1132.0" y="782" width="83.33333333333333" height="34" rx="5" fill="#087F75"/>
+<polyline points="490,675 910,675" fill="none" stroke="#9FBBDF" stroke-width="5"/>
+<polyline points="490,705 910,705" fill="none" stroke="#9FBBDF" stroke-width="5"/>
+<polyline points="490,735 910,735" fill="none" stroke="#9FBBDF" stroke-width="5"/>
+<polyline points="490,765 910,765" fill="none" stroke="#9FBBDF" stroke-width="5"/>
+<polyline points="510,640 890,640" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="890,640 874.0340913899729,648.3120251597467 874.0340913899729,631.6879748402533" fill="#2667C9"/>
+<polyline points="890,815 510,815" fill="none" stroke="#A7620E" stroke-width="5"/>
+<polygon points="510,815 525.9659086100271,806.6879748402533 525.9659086100271,823.3120251597467" fill="#A7620E"/>
+<text x="700" y="909.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="#122B40" font-weight="400">Physical connections inside the package</text>
+<rect x="115" y="1010" width="1170" height="310" rx="24" fill="white"/>
+<text x="155" y="1072.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="start" fill="#2667C9" font-weight="700">Both ends agree on...</text>
+<text x="155" y="1117.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">Electrical signaling, link operation, and</text>
+<text x="155" y="1152.0" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">supported ways to carry traffic.</text>
+<text x="755" y="1072.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="start" fill="#087F75" font-weight="700">The system still decides...</text>
+<text x="755" y="1117.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">What each message means and what</text>
+<text x="755" y="1152.0" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">work happens after it arrives.</text>
+<text x="155" y="1278.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#122B40" font-weight="400">Connected chiplets still need compatible protocols and capabilities.</text>
+</svg>

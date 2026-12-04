@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1480" viewBox="0 0 1200 1480">
+<title>Receive path on the destination chiplet</title>
+<desc>The RX skeleton is partial; downstream CDC and protocol delivery are planned.</desc>
+<rect width="1200" height="1480" fill="white"/>
+<text x="54" y="50.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B" font-weight="700">UCIe BEGINNER GUIDE / FIGURE 07</text>
+<text x="54" y="108.44" font-family="DejaVu Sans, sans-serif" font-size="36" fill="#172B45" font-weight="700">Receive path on the destination chiplet</text>
+<text x="54" y="152.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#53657B">The RX skeleton is partial; downstream CDC and protocol delivery are planned.</text>
+<polyline points="54,182 1146,182" fill="none" stroke="#DEE5ED" stroke-width="2" stroke-linejoin="round"/>
+<rect x="280" y="215" width="640" height="100" rx="15" fill="#F0F3F6" stroke="#728197" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="295,215 905,215" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="920,230 920,300" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="905,315 295,315" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="280,300 280,230" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="600.0" y="252.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">PHY / RDI input</text>
+<text x="600.0" y="285.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Traffic arrives from the switch&#x27;s outgoing link</text>
+<polyline points="600,315 600,365" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="600,365 594.345448056554,353.2941876694152 605.654551943446,353.2941876694152" fill="#53657B"/>
+<rect x="54" y="350" width="1092" height="625" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="76" y="385.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#7561B1" font-weight="700">UCIe adapter / RX skeleton</text>
+<rect x="140" y="405" width="610" height="120" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="445.0" y="442.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Flit parser</text>
+<text x="445.0" y="475.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Extract fields; placeholder format checks</text>
+<text x="445.0" y="509.06" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#7561B1" font-weight="700" text-anchor="middle">PARTIAL</text>
+<rect x="140" y="575" width="610" height="120" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="445.0" y="612.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">CRC check + error detection</text>
+<text x="445.0" y="645.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Compare integrity fields; produce error status</text>
+<text x="445.0" y="679.06" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#7561B1" font-weight="700" text-anchor="middle">PARTIAL</text>
+<rect x="140" y="795" width="610" height="120" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="445.0" y="832.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Sequence-tagged FIFO</text>
+<text x="445.0" y="865.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Arrival order only; no true reordering yet</text>
+<text x="445.0" y="899.06" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#7561B1" font-weight="700" text-anchor="middle">PARTIAL</text>
+<polyline points="445,525 445,575" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="445,575 439.345448056554,563.2941876694152 450.654551943446,563.2941876694152" fill="#53657B"/>
+<polyline points="445,695 445,795" fill="none" stroke="#27866E" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="445,795 439.345448056554,783.2941876694152 450.654551943446,783.2941876694152" fill="#27866E"/>
+<text x="465" y="748.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#27866E">Good flit</text>
+<rect x="820" y="575" width="280" height="145" rx="15" fill="#FDECEB" stroke="#B84D4B" stroke-width="2"/>
+<text x="960.0" y="612.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Retry request</text>
+<text x="960.0" y="645.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Capture sequence ID</text>
+<text x="960.0" y="671.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Pulse retry_req</text>
+<text x="960.0" y="704.06" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#B84D4B" font-weight="700" text-anchor="middle">SKELETON</text>
+<polyline points="750,635 820,635" fill="none" stroke="#B84D4B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="820,635 808.2941876694152,640.654551943446 808.2941876694152,629.345448056554" fill="#B84D4B"/>
+<text x="835" y="750.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#B84D4B">On an error</text>
+<text x="835" y="782.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Remote replay logic</text>
+<text x="835" y="808.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">is still required.</text>
+<polyline points="445,915 445,1030" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="445,1030 439.345448056554,1018.2941876694152 450.654551943446,1018.2941876694152" fill="#53657B"/>
+<text x="465" y="998.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Protocol-side / FDI boundary</text>
+<rect x="140" y="1030" width="610" height="120" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="155,1030 735,1030" fill="none" stroke="#B17A24" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="750,1045 750,1135" fill="none" stroke="#B17A24" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="735,1150 155,1150" fill="none" stroke="#B17A24" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="140,1135 140,1045" fill="none" stroke="#B17A24" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="445.0" y="1067.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Asynchronous FIFO</text>
+<text x="445.0" y="1100.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Cross from link clock to NoC clock</text>
+<text x="445.0" y="1134.06" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#B17A24" font-weight="700" text-anchor="middle">PLANNED</text>
+<polyline points="445,1150 445,1200" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="445,1200 439.345448056554,1188.2941876694151 450.654551943446,1188.2941876694151" fill="#53657B"/>
+<rect x="140" y="1200" width="960" height="115" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="155,1200 1085,1200" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="1100,1215 1100,1300" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="1085,1315 155,1315" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="140,1300 140,1215" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="620.0" y="1237.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Protocol bridge -&gt; NoC -&gt; memory controller</text>
+<text x="620.0" y="1270.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">For an incoming write: issue a request; return the response separately</text>
+<polyline points="54,1365 1146,1365" fill="none" stroke="#DEE5ED" stroke-width="2" stroke-linejoin="round"/>
+<text x="54" y="1402.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Solid outline: RTL present     Dashed outline: planned or system context</text>
+<text x="54" y="1431.85" font-family="DejaVu Sans, sans-serif" font-size="15" fill="#53657B">PRESENT / PARTIAL describes code availability; it does not mean fully verified.</text>
+<text x="1146" y="1447.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B" text-anchor="middle">07 / 07</text>
+</svg>

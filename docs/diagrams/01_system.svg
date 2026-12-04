@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1480" viewBox="0 0 1200 1480">
+<title>How the chiplets connect</title>
+<desc>A central switch gives each chiplet a path to the other chiplets.</desc>
+<rect width="1200" height="1480" fill="white"/>
+<text x="54" y="50.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B" font-weight="700">UCIe BEGINNER GUIDE / FIGURE 01</text>
+<text x="54" y="108.44" font-family="DejaVu Sans, sans-serif" font-size="36" fill="#172B45" font-weight="700">How the chiplets connect</text>
+<text x="54" y="152.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#53657B">A central switch gives each chiplet a path to the other chiplets.</text>
+<polyline points="54,182 1146,182" fill="none" stroke="#DEE5ED" stroke-width="2" stroke-linejoin="round"/>
+<rect x="80" y="225" width="460" height="330" rx="15" fill="#EAF3FF" stroke="#3674B5" stroke-width="2"/>
+<text x="102" y="260.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#3674B5" font-weight="700">Chiplet A</text>
+<rect x="100" y="287" width="420" height="105" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="115,287 505,287" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="520,302 520,377" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="505,392 115,392" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="100,377 100,302" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="310.0" y="324.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Cores / DMA / memory system</text>
+<text x="310.0" y="357.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">NoC connects local components</text>
+<rect x="100" y="417" width="255" height="108" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="227.5" y="454.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">UCIe adapter</text>
+<text x="227.5" y="487.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">TX and RX</text>
+<text x="227.5" y="509.06" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#7561B1" font-weight="700" text-anchor="middle">PARTIAL</text>
+<rect x="380" y="417" width="140" height="108" rx="15" fill="#F0F3F6" stroke="#728197" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="395,417 505,417" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="520,432 520,510" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="505,525 395,525" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="380,510 380,432" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="450.0" y="454.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">PHY</text>
+<text x="450.0" y="487.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Link pins</text>
+<rect x="660" y="225" width="460" height="330" rx="15" fill="#EAF3FF" stroke="#3674B5" stroke-width="2"/>
+<text x="682" y="260.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#3674B5" font-weight="700">Chiplet B</text>
+<rect x="680" y="287" width="420" height="105" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="695,287 1085,287" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="1100,302 1100,377" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="1085,392 695,392" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="680,377 680,302" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="890.0" y="324.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Cores / DMA / memory system</text>
+<text x="890.0" y="357.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">NoC connects local components</text>
+<rect x="680" y="417" width="255" height="108" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="807.5" y="454.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">UCIe adapter</text>
+<text x="807.5" y="487.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">TX and RX</text>
+<text x="807.5" y="509.06" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#7561B1" font-weight="700" text-anchor="middle">PARTIAL</text>
+<rect x="960" y="417" width="140" height="108" rx="15" fill="#F0F3F6" stroke="#728197" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="975,417 1085,417" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="1100,432 1100,510" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="1085,525 975,525" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="960,510 960,432" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="1030.0" y="454.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">PHY</text>
+<text x="1030.0" y="487.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Link pins</text>
+<rect x="80" y="960" width="460" height="330" rx="15" fill="#EAF3FF" stroke="#3674B5" stroke-width="2"/>
+<text x="102" y="995.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#3674B5" font-weight="700">Chiplet C</text>
+<rect x="100" y="1022" width="420" height="105" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="115,1022 505,1022" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="520,1037 520,1112" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="505,1127 115,1127" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="100,1112 100,1037" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="310.0" y="1059.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Cores / DMA / memory system</text>
+<text x="310.0" y="1092.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">NoC connects local components</text>
+<rect x="100" y="1152" width="255" height="108" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="227.5" y="1189.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">UCIe adapter</text>
+<text x="227.5" y="1222.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">TX and RX</text>
+<text x="227.5" y="1244.06" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#7561B1" font-weight="700" text-anchor="middle">PARTIAL</text>
+<rect x="380" y="1152" width="140" height="108" rx="15" fill="#F0F3F6" stroke="#728197" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="395,1152 505,1152" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="520,1167 520,1245" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="505,1260 395,1260" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="380,1245 380,1167" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="450.0" y="1189.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">PHY</text>
+<text x="450.0" y="1222.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Link pins</text>
+<rect x="660" y="960" width="460" height="330" rx="15" fill="#EAF3FF" stroke="#3674B5" stroke-width="2"/>
+<text x="682" y="995.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#3674B5" font-weight="700">Chiplet D</text>
+<rect x="680" y="1022" width="420" height="105" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="695,1022 1085,1022" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="1100,1037 1100,1112" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="1085,1127 695,1127" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="680,1112 680,1037" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="890.0" y="1059.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Cores / DMA / memory system</text>
+<text x="890.0" y="1092.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">NoC connects local components</text>
+<rect x="680" y="1152" width="255" height="108" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="807.5" y="1189.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">UCIe adapter</text>
+<text x="807.5" y="1222.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">TX and RX</text>
+<text x="807.5" y="1244.06" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#7561B1" font-weight="700" text-anchor="middle">PARTIAL</text>
+<rect x="960" y="1152" width="140" height="108" rx="15" fill="#F0F3F6" stroke="#728197" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="975,1152 1085,1152" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="1100,1167 1100,1245" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="1085,1260 975,1260" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="960,1245 960,1167" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="1030.0" y="1189.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">PHY</text>
+<text x="1030.0" y="1222.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Link pins</text>
+<rect x="270" y="645" width="660" height="225" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="292" y="680.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#B17A24" font-weight="700">Central switch / four ports</text>
+<rect x="300" y="700" width="600" height="135" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="600.0" y="737.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Buffer -&gt; route -&gt; arbitrate -&gt; forward</text>
+<text x="600.0" y="770.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Select an egress port for each incoming flit</text>
+<text x="600.0" y="796.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Switch RTL is present; integration needs verification</text>
+<polyline points="470,555 470,605 360,605 360,645" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="360,645 354.345448056554,633.2941876694152 365.654551943446,633.2941876694152" fill="#53657B"/>
+<polyline points="1030,555 1030,605 840,605 840,645" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="840,645 834.345448056554,633.2941876694152 845.654551943446,633.2941876694152" fill="#53657B"/>
+<polyline points="360,870 360,915 470,915 470,960" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="470,960 464.345448056554,948.2941876694152 475.654551943446,948.2941876694152" fill="#53657B"/>
+<polyline points="840,870 840,915 1030,915 1030,960" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="1030,960 1024.345448056554,948.2941876694152 1035.654551943446,948.2941876694152" fill="#53657B"/>
+<text x="600" y="594.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">UCIe links</text>
+<text x="600" y="912.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">UCIe links</text>
+<text x="600" y="1325.43" font-family="DejaVu Sans, sans-serif" font-size="17" fill="#53657B" text-anchor="middle">Arrows show example directions; each link carries traffic in both directions.</text>
+<text x="600" y="1351.43" font-family="DejaVu Sans, sans-serif" font-size="17" fill="#53657B" text-anchor="middle">Each switch port also needs link termination outside this simplified fabric view.</text>
+<polyline points="54,1365 1146,1365" fill="none" stroke="#DEE5ED" stroke-width="2" stroke-linejoin="round"/>
+<text x="54" y="1402.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Solid outline: RTL present     Dashed outline: planned or system context</text>
+<text x="54" y="1431.85" font-family="DejaVu Sans, sans-serif" font-size="15" fill="#53657B">PRESENT / PARTIAL describes code availability; it does not mean fully verified.</text>
+<text x="1146" y="1447.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B" text-anchor="middle">01 / 07</text>
+</svg>

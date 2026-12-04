@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1750" viewBox="0 0 1400 1750">
+<title>Watch one request and its reply.</title><desc>Our story: chiplet A needs a value stored in memory managed by chiplet B.</desc>
+<rect width="1400" height="1750" fill="#FAFAF6"/>
+<text x="75" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#506578" font-weight="700">UCIe / START FROM ZERO</text>
+<text x="1325" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="end" fill="#506578" font-weight="700">03 / 10</text>
+<text x="75" y="146.2" font-family="DejaVu Sans, sans-serif" font-size="49" text-anchor="start" fill="#122B40" font-weight="700">Watch one request and its reply.</text>
+<text x="75" y="207.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">Our story: chiplet A needs a value stored in memory managed by chiplet B.</text>
+<rect x="75" y="1470" width="1250" height="125" rx="24" fill="white"/>
+<text x="105" y="1507.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="start" fill="#087F75" font-weight="700">THE IDEA TO KEEP</text>
+<text x="105" y="1550.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#122B40" font-weight="400">A request asks for work. A response brings the result back.</text>
+<circle cx="85" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="112" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="139" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="166" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="193" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="220" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="247" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="274" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="301" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="328" cy="1668" r="5" fill="#D9E1E6"/>
+<text x="75" y="1717.2" font-family="DejaVu Sans, sans-serif" font-size="14" text-anchor="start" fill="#506578" font-weight="400">Original teaching illustrations. Examples and sizes are schematic.</text>
+<polyline points="140.0,387 140.0,643" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="198.0,387 198.0,643" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="256.0,387 256.0,643" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="314.0,387 314.0,643" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="372.0,387 372.0,643" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="430.0,387 430.0,643" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<rect x="110" y="400" width="350" height="230" rx="20" fill="#2667C9"/>
+<rect x="126" y="416" width="318" height="198" rx="13" fill="#122B40"/>
+<text x="285.0" y="468.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="white" font-weight="700">Chiplet A</text>
+<text x="285.0" y="512.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#DCEBF5" font-weight="400">Needs a value</text>
+<rect x="142.0" y="562" width="83.33333333333333" height="34" rx="5" fill="#2667C9"/>
+<rect x="232.0" y="562" width="83.33333333333333" height="34" rx="5" fill="#2667C9"/>
+<rect x="322.0" y="562" width="83.33333333333333" height="34" rx="5" fill="#2667C9"/>
+<polyline points="970.0,387 970.0,643" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1028.0,387 1028.0,643" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1086.0,387 1086.0,643" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1144.0,387 1144.0,643" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1202.0,387 1202.0,643" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1260.0,387 1260.0,643" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<rect x="940" y="400" width="350" height="230" rx="20" fill="#087F75"/>
+<rect x="956" y="416" width="318" height="198" rx="13" fill="#122B40"/>
+<text x="1115.0" y="468.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="white" font-weight="700">Chiplet B</text>
+<text x="1115.0" y="512.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#DCEBF5" font-weight="400">Accesses memory</text>
+<rect x="972.0" y="562" width="83.33333333333333" height="34" rx="5" fill="#087F75"/>
+<rect x="1062.0" y="562" width="83.33333333333333" height="34" rx="5" fill="#087F75"/>
+<rect x="1152.0" y="562" width="83.33333333333333" height="34" rx="5" fill="#087F75"/>
+<rect x="500" y="340" width="400" height="150" rx="24" fill="#E7F0FE" stroke="#2667C9" stroke-width="2"/>
+<text x="524" y="384.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#2667C9" font-weight="700">REQUEST</text>
+<text x="524" y="428.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">Read location 12.</text>
+<polyline points="470,560 930,560" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="930,560 914.0340913899729,568.3120251597467 914.0340913899729,551.6879748402533" fill="#2667C9"/>
+<circle cx="510" cy="550" r="23" fill="#2667C9"/>
+<text x="510" y="557.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="white" font-weight="700">1</text>
+<rect x="940" y="760" width="350" height="220" rx="24" fill="#FFF0D3"/>
+<text x="1115" y="819.0" font-family="DejaVu Sans, sans-serif" font-size="30" text-anchor="middle" fill="#A7620E" font-weight="700">Memory</text>
+<text x="1115" y="876.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="middle" fill="#122B40" font-weight="400">Location 12</text>
+<text x="1115" y="935.8" font-family="DejaVu Sans, sans-serif" font-size="31" text-anchor="middle" fill="#A7620E" font-weight="700">Value = 42</text>
+<polyline points="1115,643 1115,750" fill="none" stroke="#087F75" stroke-width="5"/>
+<polygon points="1115,750 1106.6879748402532,734.0340913899729 1123.3120251597468,734.0340913899729" fill="#087F75"/>
+<polyline points="1240,750 1240,643" fill="none" stroke="#087F75" stroke-width="5"/>
+<polygon points="1240,643 1248.3120251597468,658.9659086100271 1231.6879748402532,658.9659086100271" fill="#087F75"/>
+<circle cx="1170" cy="695" r="23" fill="#087F75"/>
+<text x="1170" y="702.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="white" font-weight="700">2</text>
+<polyline points="940,590 870,590 870,1040 300,1040 300,643" fill="none" stroke="#A7620E" stroke-width="5"/>
+<polygon points="300,643 308.31202515974667,658.9659086100271 291.68797484025333,658.9659086100271" fill="#A7620E"/>
+<rect x="430" y="1100" width="500" height="150" rx="24" fill="#FFF0D3" stroke="#A7620E" stroke-width="2"/>
+<text x="454" y="1144.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#A7620E" font-weight="700">RESPONSE</text>
+<text x="454" y="1188.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">The value at location 12 is 42.</text>
+<circle cx="980" cy="1040" r="23" fill="#A7620E"/>
+<text x="980" y="1047.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="white" font-weight="700">3</text>
+<text x="130" y="1339.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">Location 12 is an example address: it identifies where to look.</text>
+<text x="130" y="1374.0" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">42 is the example data: the information returned.</text>
+</svg>

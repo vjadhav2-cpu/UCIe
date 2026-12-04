@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1750" viewBox="0 0 1400 1750">
+<title>You now have the essential vocabulary.</title><desc>Read the story again and use these short definitions whenever a technical word feels unfamiliar.</desc>
+<rect width="1400" height="1750" fill="#FAFAF6"/>
+<text x="75" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#506578" font-weight="700">UCIe / START FROM ZERO</text>
+<text x="1325" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="end" fill="#506578" font-weight="700">10 / 10</text>
+<text x="75" y="146.2" font-family="DejaVu Sans, sans-serif" font-size="49" text-anchor="start" fill="#122B40" font-weight="700">You now have the essential vocabulary.</text>
+<text x="75" y="207.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">Read the story again and use these short definitions whenever a technical word feels</text>
+<text x="75" y="245.5" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">unfamiliar.</text>
+<rect x="75" y="1470" width="1250" height="125" rx="24" fill="white"/>
+<text x="105" y="1507.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="start" fill="#087F75" font-weight="700">THE IDEA TO KEEP</text>
+<text x="105" y="1550.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#122B40" font-weight="400">Chiplets do the work. UCIe provides the standardized connection between them.</text>
+<circle cx="85" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="112" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="139" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="166" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="193" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="220" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="247" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="274" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="301" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="328" cy="1668" r="5" fill="#2667C9"/>
+<text x="75" y="1717.2" font-family="DejaVu Sans, sans-serif" font-size="14" text-anchor="start" fill="#506578" font-weight="400">Original teaching illustrations. Examples and sizes are schematic.</text>
+<text x="110" y="340.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#2667C9" font-weight="700">Chiplet</text>
+<text x="110" y="383.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">A separate small silicon chip in a larger</text>
+<text x="110" y="416.75" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">system.</text>
+<text x="760" y="340.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#087F75" font-weight="700">Package</text>
+<text x="760" y="383.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">The structure that houses and connects the</text>
+<text x="760" y="416.75" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">chips.</text>
+<text x="110" y="500.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#2667C9" font-weight="700">Protocol</text>
+<text x="110" y="543.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">Rules for interpreting requests and responses.</text>
+<text x="760" y="500.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#087F75" font-weight="700">Adapter</text>
+<text x="760" y="543.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">Logic coordinating supported link functions.</text>
+<text x="110" y="660.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#2667C9" font-weight="700">PHY</text>
+<text x="110" y="703.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">Physical-layer logic and electrical signaling.</text>
+<text x="760" y="660.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#087F75" font-weight="700">Flit</text>
+<text x="760" y="703.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">A unit used to carry and control traffic.</text>
+<text x="110" y="820.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#2667C9" font-weight="700">Lane</text>
+<text x="110" y="863.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">A physical data path across the connection.</text>
+<text x="760" y="820.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#087F75" font-weight="700">CRC / retry</text>
+<text x="760" y="863.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">Detect corruption / send traffic again.</text>
+<text x="110" y="980.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#2667C9" font-weight="700">Buffer</text>
+<text x="110" y="1023.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">Temporary storage for waiting traffic.</text>
+<text x="760" y="980.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#087F75" font-weight="700">Flow control</text>
+<text x="760" y="1023.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#506578" font-weight="400">Coordinate traffic with available capacity.</text>
+<rect x="90" y="1165" width="1220" height="245" rx="24" fill="white"/>
+<text x="125" y="1208.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="start" fill="#122B40" font-weight="700">Primary sources for the underlying concepts</text>
+<text x="125" y="1255.2" font-family="DejaVu Sans, sans-serif" font-size="19" text-anchor="start" fill="#122B40" font-weight="400">A  UCIe Consortium / Specifications</text>
+<text x="125" y="1286.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#2667C9" font-weight="400">uciexpress.org/specifications</text>
+<text x="125" y="1330.2" font-family="DejaVu Sans, sans-serif" font-size="19" text-anchor="start" fill="#122B40" font-weight="400">B  UCIe Consortium / Introduction webinar Q&amp;A</text>
+<text x="125" y="1360.6" font-family="DejaVu Sans, sans-serif" font-size="17" text-anchor="start" fill="#2667C9" font-weight="400">uciexpress.org/post/introduction-to-ucie-webinar-q-a-recap</text>
+<text x="780" y="1255.2" font-family="DejaVu Sans, sans-serif" font-size="19" text-anchor="start" fill="#122B40" font-weight="400">C  UCIe specification, revision 1.1</text>
+<text x="780" y="1286.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#122B40" font-weight="400">Sections 1.1, 3.3, 3.7 and 3.8</text>
+<text x="780" y="1326.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#506578" font-weight="400">Full source links and scope notes are included in the</text>
+<text x="780" y="1352.5" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#506578" font-weight="400">companion README.</text>
+</svg>

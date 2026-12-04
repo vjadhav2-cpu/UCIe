@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1480" viewBox="0 0 1200 1480">
+<title>Why a sender sometimes has to wait</title>
+<desc>Two related ideas: local ready/valid handshakes and link credits.</desc>
+<rect width="1200" height="1480" fill="white"/>
+<text x="54" y="50.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B" font-weight="700">UCIe BEGINNER GUIDE / FIGURE 05</text>
+<text x="54" y="108.44" font-family="DejaVu Sans, sans-serif" font-size="36" fill="#172B45" font-weight="700">Why a sender sometimes has to wait</text>
+<text x="54" y="152.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#53657B">Two related ideas: local ready/valid handshakes and link credits.</text>
+<polyline points="54,182 1146,182" fill="none" stroke="#DEE5ED" stroke-width="2" stroke-linejoin="round"/>
+<rect x="54" y="225" width="1092" height="495" rx="15" fill="#EAF3FF" stroke="#3674B5" stroke-width="2"/>
+<text x="76" y="260.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#3674B5" font-weight="700">1  Ready / valid at a local interface</text>
+<rect x="100" y="300" width="360" height="115" rx="15" fill="#EAF3FF" stroke="#3674B5" stroke-width="2"/>
+<text x="280.0" y="337.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Sender</text>
+<text x="280.0" y="370.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Presents data A and valid=1</text>
+<rect x="740" y="300" width="360" height="115" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="920.0" y="337.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Receiver</text>
+<text x="920.0" y="370.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">ready=0: cannot accept yet</text>
+<polyline points="460,333 740,333" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="740,333 728.2941876694152,338.654551943446 728.2941876694152,327.345448056554" fill="#53657B"/>
+<text x="525" y="312.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Data + valid</text>
+<polyline points="740,390 460,390" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="460,390 471.7058123305848,384.345448056554 471.7058123305848,395.654551943446" fill="#53657B"/>
+<text x="560" y="437.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Ready</text>
+<text x="110" y="505.8" font-family="DejaVu Sans, sans-serif" font-size="20" fill="#172B45" font-weight="700">Clock edge</text>
+<rect x="390" y="475" width="210" height="160" rx="15" fill="#F0F3F6" stroke="#728197" stroke-width="2"/>
+<text x="495.0" y="512.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Edge 1</text>
+<text x="495.0" y="545.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">valid = 1</text>
+<text x="495.0" y="571.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">ready = 0</text>
+<text x="495.0" y="597.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">A waits</text>
+<rect x="620" y="475" width="210" height="160" rx="15" fill="#F0F3F6" stroke="#728197" stroke-width="2"/>
+<text x="725.0" y="512.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Edge 2</text>
+<text x="725.0" y="545.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">valid = 1</text>
+<text x="725.0" y="571.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">ready = 0</text>
+<text x="725.0" y="597.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">A waits</text>
+<rect x="850" y="475" width="210" height="160" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2"/>
+<text x="955.0" y="512.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Edge 3</text>
+<text x="955.0" y="545.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">valid = 1</text>
+<text x="955.0" y="571.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">ready = 1</text>
+<text x="955.0" y="597.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">A transfers</text>
+<text x="110" y="675.8" font-family="DejaVu Sans, sans-serif" font-size="20" fill="#53657B">Hold the same data A until an edge where valid AND ready are both 1.</text>
+<rect x="54" y="770" width="1092" height="395" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="76" y="805.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#7561B1" font-weight="700">2  Credits represent remote receive capacity</text>
+<rect x="100" y="845" width="360" height="130" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="280.0" y="882.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Sender credit count</text>
+<text x="280.0" y="915.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Example starts at 4</text>
+<text x="280.0" y="941.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Send one credit unit -&gt; 3</text>
+<rect x="740" y="845" width="360" height="130" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="920.0" y="882.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Remote receive buffer</text>
+<text x="920.0" y="915.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Accept one credit unit</text>
+<text x="920.0" y="941.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Free capacity later</text>
+<polyline points="460,880 740,880" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="740,880 728.2941876694152,885.654551943446 728.2941876694152,874.345448056554" fill="#53657B"/>
+<text x="550" y="857.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Traffic</text>
+<polyline points="740,950 600,950 600,1030 280,1030 280,975" fill="none" stroke="#27866E" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="280,975 285.654551943446,986.7058123305848 274.345448056554,986.7058123305848" fill="#27866E"/>
+<text x="450" y="1070.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#27866E">Credit return</text>
+<text x="110" y="1135.8" font-family="DejaVu Sans, sans-serif" font-size="20" fill="#53657B">At zero credits, wait for capacity to be returned before sending more.</text>
+<rect x="54" y="1210" width="1092" height="128" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="600.0" y="1247.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Apply the selected interface rules</text>
+<text x="600.0" y="1280.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">A credit unit is mode-specific; it need not equal one 256-bit project word.</text>
+<text x="600.0" y="1306.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">The project&#x27;s TX credit manager is planned. Switch FIFO backpressure needs completion.</text>
+<polyline points="54,1365 1146,1365" fill="none" stroke="#DEE5ED" stroke-width="2" stroke-linejoin="round"/>
+<text x="54" y="1402.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Conceptual view. Read the guide for mode-specific rules and implementation status.</text>
+<text x="1146" y="1447.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B" text-anchor="middle">05 / 07</text>
+</svg>

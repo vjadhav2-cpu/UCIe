@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1750" viewBox="0 0 1400 1750">
+<title>A message can travel in smaller pieces.</title><desc>A large message may need several transfer units. In flit-based operation, these units are called flits.</desc>
+<rect width="1400" height="1750" fill="#FAFAF6"/>
+<text x="75" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#506578" font-weight="700">UCIe / START FROM ZERO</text>
+<text x="1325" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="end" fill="#506578" font-weight="700">05 / 10</text>
+<text x="75" y="146.2" font-family="DejaVu Sans, sans-serif" font-size="49" text-anchor="start" fill="#122B40" font-weight="700">A message can travel in smaller pieces.</text>
+<text x="75" y="207.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">A large message may need several transfer units. In flit-based operation, these units are</text>
+<text x="75" y="245.5" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">called flits.</text>
+<rect x="75" y="1470" width="1250" height="125" rx="24" fill="white"/>
+<text x="105" y="1507.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="start" fill="#087F75" font-weight="700">THE IDEA TO KEEP</text>
+<text x="105" y="1550.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#122B40" font-weight="400">A message describes the work. Flits are units used to carry and control traffic.</text>
+<circle cx="85" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="112" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="139" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="166" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="193" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="220" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="247" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="274" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="301" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="328" cy="1668" r="5" fill="#D9E1E6"/>
+<text x="1325" y="1670.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="end" fill="#506578" font-weight="400">Background: source C on page 10</text>
+<text x="75" y="1717.2" font-family="DejaVu Sans, sans-serif" font-size="14" text-anchor="start" fill="#506578" font-weight="400">Original teaching illustrations. Examples and sizes are schematic.</text>
+<rect x="145" y="355" width="1110" height="185" rx="24" fill="#122B40"/>
+<text x="700" y="409.6" font-family="DejaVu Sans, sans-serif" font-size="22" text-anchor="middle" fill="#BDCFDE" font-weight="700">ONE MESSAGE</text>
+<text x="700" y="479.8" font-family="DejaVu Sans, sans-serif" font-size="36" text-anchor="middle" fill="white" font-weight="700">Here is the data you requested.</text>
+<polyline points="700,540 700,655" fill="none" stroke="#2667C9" stroke-width="5"/>
+<polygon points="700,655 691.6879748402533,639.0340913899729 708.3120251597467,639.0340913899729" fill="#2667C9"/>
+<rect x="145" y="690" width="255" height="185" rx="24" fill="#E7F0FE" stroke="#2667C9" stroke-width="2"/>
+<text x="272" y="754.0" font-family="DejaVu Sans, sans-serif" font-size="30" text-anchor="middle" fill="#2667C9" font-weight="700">Flit 1</text>
+<text x="272" y="814.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="#122B40" font-weight="400">Piece 1</text>
+<rect x="430" y="690" width="255" height="185" rx="24" fill="#E7F0FE" stroke="#2667C9" stroke-width="2"/>
+<text x="557" y="754.0" font-family="DejaVu Sans, sans-serif" font-size="30" text-anchor="middle" fill="#2667C9" font-weight="700">Flit 2</text>
+<text x="557" y="814.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="#122B40" font-weight="400">Piece 2</text>
+<rect x="715" y="690" width="255" height="185" rx="24" fill="#E7F0FE" stroke="#2667C9" stroke-width="2"/>
+<text x="842" y="754.0" font-family="DejaVu Sans, sans-serif" font-size="30" text-anchor="middle" fill="#2667C9" font-weight="700">Flit 3</text>
+<text x="842" y="814.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="#122B40" font-weight="400">Piece 3</text>
+<rect x="1000" y="690" width="255" height="185" rx="24" fill="#E7F0FE" stroke="#2667C9" stroke-width="2"/>
+<text x="1127" y="754.0" font-family="DejaVu Sans, sans-serif" font-size="30" text-anchor="middle" fill="#2667C9" font-weight="700">Flit 4</text>
+<text x="1127" y="814.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="middle" fill="#122B40" font-weight="400">Piece 4</text>
+<text x="700" y="938.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#122B40" font-weight="400">Four pieces are shown only to illustrate the idea.</text>
+<rect x="145" y="1020" width="1110" height="335" rx="24" fill="white"/>
+<text x="185" y="1082.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="start" fill="#122B40" font-weight="700">And what is the information made of?</text>
+<rect x="190" y="1140" width="62" height="72" rx="24" fill="#DFF2EC"/>
+<text x="221" y="1183.6" font-family="DejaVu Sans, sans-serif" font-size="32" text-anchor="middle" fill="#087F75" font-weight="700">0</text>
+<rect x="270" y="1140" width="62" height="72" rx="24" fill="#DFF2EC"/>
+<text x="301" y="1183.6" font-family="DejaVu Sans, sans-serif" font-size="32" text-anchor="middle" fill="#087F75" font-weight="700">0</text>
+<rect x="350" y="1140" width="62" height="72" rx="24" fill="#DFF2EC"/>
+<text x="381" y="1183.6" font-family="DejaVu Sans, sans-serif" font-size="32" text-anchor="middle" fill="#087F75" font-weight="700">1</text>
+<rect x="430" y="1140" width="62" height="72" rx="24" fill="#DFF2EC"/>
+<text x="461" y="1183.6" font-family="DejaVu Sans, sans-serif" font-size="32" text-anchor="middle" fill="#087F75" font-weight="700">0</text>
+<rect x="510" y="1140" width="62" height="72" rx="24" fill="#DFF2EC"/>
+<text x="541" y="1183.6" font-family="DejaVu Sans, sans-serif" font-size="32" text-anchor="middle" fill="#087F75" font-weight="700">1</text>
+<rect x="590" y="1140" width="62" height="72" rx="24" fill="#DFF2EC"/>
+<text x="621" y="1183.6" font-family="DejaVu Sans, sans-serif" font-size="32" text-anchor="middle" fill="#087F75" font-weight="700">0</text>
+<rect x="670" y="1140" width="62" height="72" rx="24" fill="#DFF2EC"/>
+<text x="701" y="1183.6" font-family="DejaVu Sans, sans-serif" font-size="32" text-anchor="middle" fill="#087F75" font-weight="700">1</text>
+<rect x="750" y="1140" width="62" height="72" rx="24" fill="#DFF2EC"/>
+<text x="781" y="1183.6" font-family="DejaVu Sans, sans-serif" font-size="32" text-anchor="middle" fill="#087F75" font-weight="700">0</text>
+<text x="870" y="1183.6" font-family="DejaVu Sans, sans-serif" font-size="27" text-anchor="start" fill="#087F75" font-weight="700">8 bits = 1 byte</text>
+<text x="185" y="1279.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">A bit is a 0 or 1. Actual flit sizes and fields depend on the selected format.</text>
+</svg>

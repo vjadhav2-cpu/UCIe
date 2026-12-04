@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1750" viewBox="0 0 1400 1750">
+<title>One system can use several small chips.</title><desc>A chiplet is a small silicon chip designed to work with other chips. A package holds them together.</desc>
+<rect width="1400" height="1750" fill="#FAFAF6"/>
+<text x="75" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="start" fill="#506578" font-weight="700">UCIe / START FROM ZERO</text>
+<text x="1325" y="62.4" font-family="DejaVu Sans, sans-serif" font-size="18" text-anchor="end" fill="#506578" font-weight="700">01 / 10</text>
+<text x="75" y="146.2" font-family="DejaVu Sans, sans-serif" font-size="49" text-anchor="start" fill="#122B40" font-weight="700">One system can use several small chips.</text>
+<text x="75" y="207.8" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">A chiplet is a small silicon chip designed to work with other chips. A package holds them</text>
+<text x="75" y="245.5" font-family="DejaVu Sans, sans-serif" font-size="26" text-anchor="start" fill="#506578" font-weight="400">together.</text>
+<rect x="75" y="1470" width="1250" height="125" rx="24" fill="white"/>
+<text x="105" y="1507.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="start" fill="#087F75" font-weight="700">THE IDEA TO KEEP</text>
+<text x="105" y="1550.0" font-family="DejaVu Sans, sans-serif" font-size="25" text-anchor="start" fill="#122B40" font-weight="400">Several chiplets can share the work of one computing system.</text>
+<circle cx="85" cy="1668" r="5" fill="#2667C9"/>
+<circle cx="112" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="139" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="166" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="193" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="220" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="247" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="274" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="301" cy="1668" r="5" fill="#D9E1E6"/>
+<circle cx="328" cy="1668" r="5" fill="#D9E1E6"/>
+<text x="1325" y="1670.0" font-family="DejaVu Sans, sans-serif" font-size="15" text-anchor="end" fill="#506578" font-weight="400">Background: source A on page 10</text>
+<text x="75" y="1717.2" font-family="DejaVu Sans, sans-serif" font-size="14" text-anchor="start" fill="#506578" font-weight="400">Original teaching illustrations. Examples and sizes are schematic.</text>
+<rect x="90" y="360" width="1220" height="680" rx="40" fill="#EAF0EB" stroke="#C7D5CD" stroke-width="2"/>
+<text x="130" y="413.0" font-family="DejaVu Sans, sans-serif" font-size="20" text-anchor="start" fill="#087F75" font-weight="700">ONE PACKAGE</text>
+<polyline points="210.0,497 210.0,753" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="280.0,497 280.0,753" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="350.0,497 350.0,753" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="420.0,497 420.0,753" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="490.0,497 490.0,753" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="560.0,497 560.0,753" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<rect x="180" y="510" width="410" height="230" rx="20" fill="#2667C9"/>
+<rect x="196" y="526" width="378" height="198" rx="13" fill="#122B40"/>
+<text x="385.0" y="578.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="white" font-weight="700">Chiplet A</text>
+<text x="385.0" y="622.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#DCEBF5" font-weight="400">Does calculations</text>
+<rect x="212.0" y="672" width="103.33333333333333" height="34" rx="5" fill="#2667C9"/>
+<rect x="322.0" y="672" width="103.33333333333333" height="34" rx="5" fill="#2667C9"/>
+<rect x="432.0" y="672" width="103.33333333333333" height="34" rx="5" fill="#2667C9"/>
+<polyline points="840.0,497 840.0,753" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="910.0,497 910.0,753" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="980.0,497 980.0,753" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1050.0,497 1050.0,753" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1120.0,497 1120.0,753" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<polyline points="1190.0,497 1190.0,753" fill="none" stroke="#B6C8CE" stroke-width="6"/>
+<rect x="810" y="510" width="410" height="230" rx="20" fill="#087F75"/>
+<rect x="826" y="526" width="378" height="198" rx="13" fill="#122B40"/>
+<text x="1015.0" y="578.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="white" font-weight="700">Chiplet B</text>
+<text x="1015.0" y="622.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#DCEBF5" font-weight="400">Looks after memory</text>
+<rect x="842.0" y="672" width="103.33333333333333" height="34" rx="5" fill="#087F75"/>
+<rect x="952.0" y="672" width="103.33333333333333" height="34" rx="5" fill="#087F75"/>
+<rect x="1062.0" y="672" width="103.33333333333333" height="34" rx="5" fill="#087F75"/>
+<rect x="810" y="810" width="410" height="135" rx="24" fill="#FFF0D3"/>
+<text x="1015" y="860.2" font-family="DejaVu Sans, sans-serif" font-size="29" text-anchor="middle" fill="#A7620E" font-weight="700">Memory</text>
+<text x="1015" y="907.4" font-family="DejaVu Sans, sans-serif" font-size="23" text-anchor="middle" fill="#A7620E" font-weight="400">Stores information</text>
+<polyline points="1015,753 1015,810" fill="none" stroke="#087F75" stroke-width="4"/>
+<text x="145" y="1147.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="start" fill="#2667C9" font-weight="700">Chiplet = a team member</text>
+<text x="145" y="1192.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">Each chiplet has a job. In our example, A</text>
+<text x="145" y="1227.0" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">calculates and B manages access to</text>
+<text x="145" y="1261.8" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">memory.</text>
+<text x="765" y="1147.4" font-family="DejaVu Sans, sans-serif" font-size="28" text-anchor="start" fill="#087F75" font-weight="700">Package = their shared home</text>
+<text x="765" y="1192.2" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">The package provides physical</text>
+<text x="765" y="1227.0" font-family="DejaVu Sans, sans-serif" font-size="24" text-anchor="start" fill="#506578" font-weight="400">connections between the chips.</text>
+</svg>

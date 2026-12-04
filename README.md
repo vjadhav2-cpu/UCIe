@@ -1,6 +1,12 @@
 # UCIe-RTL
 UCIe Design Team Github repository
 
+New to the project? Start with the [UCIe beginner guide](docs/UCIe_Beginners_Guide.md). It explains the terminology, follows a transfer between chiplets, and connects the architecture to the current RTL and its implementation status.
+
+For an illustrated overview, open the [UCIe visual walkthrough PDF](docs/UCIe_Visual_Walkthrough.pdf). Its seven diagrams also appear throughout the beginner guide.
+
+For the implemented two-chiplet CXL flit simulation, see the [module block diagrams](ucie_cxl_flit_link/BLOCK_DIAGRAM.md). They show the adapters, all TX/RX and sideband FIFOs, PHY models, channels, and data-flow directions.
+
 # UCIe Switch & Adapter — System Architecture
 
 ```

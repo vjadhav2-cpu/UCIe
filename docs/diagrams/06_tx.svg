@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1480" viewBox="0 0 1200 1480">
+<title>Transmit path on the source chiplet</title>
+<desc>Planned flow with the existing CRC block shown in context.</desc>
+<rect width="1200" height="1480" fill="white"/>
+<text x="54" y="50.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B" font-weight="700">UCIe BEGINNER GUIDE / FIGURE 06</text>
+<text x="54" y="108.44" font-family="DejaVu Sans, sans-serif" font-size="36" fill="#172B45" font-weight="700">Transmit path on the source chiplet</text>
+<text x="54" y="152.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#53657B">Planned flow with the existing CRC block shown in context.</text>
+<polyline points="54,182 1146,182" fill="none" stroke="#DEE5ED" stroke-width="2" stroke-linejoin="round"/>
+<rect x="250" y="220" width="700" height="120" rx="15" fill="#E5F5F0" stroke="#27866E" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="265,220 935,220" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="950,235 950,325" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="935,340 265,340" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="250,325 250,235" fill="none" stroke="#27866E" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="600.0" y="257.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">DMA / NoC / TileLink bridge</text>
+<text x="600.0" y="290.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Produce and encode a remote transaction</text>
+<polyline points="600,340 600,410" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="600,410 594.345448056554,398.2941876694152 605.654551943446,398.2941876694152" fill="#53657B"/>
+<text x="625" y="377.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Protocol-side / FDI boundary</text>
+<rect x="175" y="410" width="850" height="620" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="197" y="445.01" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#7561B1" font-weight="700">UCIe adapter / TX</text>
+<rect x="280" y="475" width="640" height="120" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="295,475 905,475" fill="none" stroke="#7561B1" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="920,490 920,580" fill="none" stroke="#7561B1" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="905,595 295,595" fill="none" stroke="#7561B1" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="280,580 280,490" fill="none" stroke="#7561B1" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="600.0" y="512.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">TX packetizer</text>
+<text x="600.0" y="545.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Choose layout and assemble traffic</text>
+<text x="600.0" y="579.06" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#7561B1" font-weight="700" text-anchor="middle">PLANNED</text>
+<polyline points="600,595 600,640" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="600,640 594.345448056554,628.2941876694152 605.654551943446,628.2941876694152" fill="#53657B"/>
+<rect x="280" y="640" width="640" height="145" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2"/>
+<text x="600.0" y="677.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">CRC generation and placement</text>
+<text x="600.0" y="710.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">ucie_crc_gen: 1024-bit input -&gt; 16-bit CRC</text>
+<text x="600.0" y="736.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Formatting logic must place the CRC in the message</text>
+<text x="600.0" y="769.06" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#7561B1" font-weight="700" text-anchor="middle">GENERATOR PRESENT / INTEGRATION PLANNED</text>
+<polyline points="600,785 600,830" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="600,830 594.345448056554,818.2941876694152 605.654551943446,818.2941876694152" fill="#53657B"/>
+<rect x="280" y="830" width="640" height="125" rx="15" fill="#F0ECFF" stroke="#7561B1" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="295,830 905,830" fill="none" stroke="#7561B1" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="920,845 920,940" fill="none" stroke="#7561B1" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="905,955 295,955" fill="none" stroke="#7561B1" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="280,940 280,845" fill="none" stroke="#7561B1" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="600.0" y="867.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">TX credit / flow-control manager</text>
+<text x="600.0" y="900.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Send only when the required capacity is available</text>
+<text x="600.0" y="939.06" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#7561B1" font-weight="700" text-anchor="middle">PLANNED</text>
+<polyline points="600,955 600,1115" fill="none" stroke="#53657B" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="600,1115 594.345448056554,1103.2941876694151 605.654551943446,1103.2941876694151" fill="#53657B"/>
+<text x="625" y="1077.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">RDI boundary</text>
+<rect x="280" y="1115" width="640" height="110" rx="15" fill="#F0F3F6" stroke="#728197" stroke-width="2" stroke-dasharray="9 7"/>
+<polyline points="295,1115 905,1115" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="920,1130 920,1210" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="905,1225 295,1225" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<polyline points="280,1210 280,1130" fill="none" stroke="#728197" stroke-width="2" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<text x="600.0" y="1152.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">PHY -&gt; package link</text>
+<text x="600.0" y="1185.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">Transfer toward the switch&#x27;s link receiver</text>
+<rect x="54" y="1250" width="1092" height="102" rx="15" fill="#FFF2DC" stroke="#B17A24" stroke-width="2"/>
+<text x="600.0" y="1287.38" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#172B45" font-weight="700" text-anchor="middle">Link control runs beside the data path</text>
+<text x="600.0" y="1320.22" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#53657B" text-anchor="middle">The planned RDI controller coordinates state and enables; it is not payload storage.</text>
+<polyline points="54,1365 1146,1365" fill="none" stroke="#DEE5ED" stroke-width="2" stroke-linejoin="round"/>
+<text x="54" y="1402.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B">Solid outline: RTL present     Dashed outline: planned or system context</text>
+<text x="54" y="1431.85" font-family="DejaVu Sans, sans-serif" font-size="15" fill="#53657B">PRESENT / PARTIAL describes code availability; it does not mean fully verified.</text>
+<text x="1146" y="1447.64" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#53657B" text-anchor="middle">06 / 07</text>
+</svg>
