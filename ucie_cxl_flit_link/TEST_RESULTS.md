@@ -1,77 +1,186 @@
 # Test results
 
-Validation date: 2026-12-02. Simulator: Verilator 5.055 devel. All SV suites ran with `--assert` enabled; default fatal-on-warning behavior was retained.
+Validation date: 2026-12-10. Simulator: Verilator 5.055 devel, `--assert`
+enabled, fatal-on-warning retained. Plan: [ADAPTER_TEST_PLAN.md](ADAPTER_TEST_PLAN.md).
 
-Configuration: UCIe 1.0 Format 4, CXL.cachemem, Stack 0, CRC enabled, retry disabled; 512-bit beats, four beats per flit, four-entry TX/RX flit FIFOs, two-cycle mainband latency, common 100 MHz clock and common reset. The integration test uses a 64-clock timeout instead of the RTL's 800,000-clock default.
+**Tested digital profile:** UCIe 1.0 Standard 256-byte Format 4, CXL 256B, CRC
+enabled, retry disabled, Stack 0 only, CXL.io and CXL.cachemem interfaces (CXL.mem
+traffic on cachemem), endpoint A = DP and B = UP, 512-bit beats, four-entry flit
+FIFOs per protocol and direction, two-clock mainband latency, common clock and
+reset, behavioral PHY. Testbenches shorten the RTL timers (negotiation timeout
+64 clocks in the link suite and 256 in the plan suites; PM, PMNAK, retrain, and
+LinkError residency similarly reduced).
+
+## Summary
 
 | Validation | Result |
 | --- | --- |
-| Saved CXL fixtures | 512 request/response frames independently decoded and golden wire frames verified. |
-| Codec/CRC unit suite | 5 cases passed. |
+| Fixtures (`--check`) | 512 CXL.mem, 512 CXL.io, and 20 ALMP frames independently decoded; golden wire frames match. |
+| Codec/CRC unit suite | 7 cases passed. |
 | Sideband transport unit suite | 3 cases passed. |
-| Integrated link, seed 1 | 41 cases passed. |
-| Integrated link, seed 7 | 41 cases passed. |
-| Integrated link, seed 42 | 41 cases passed. |
-| Integrated link, seed 2026 | 41 cases passed. |
+| Capability suite (CAP-01..16) | 88 cases passed: 18 peer profiles accepted, 34 rejected, plus FinCap/message/timeout/reset cases. |
+| State suite (LSM-01..15) | 59 cases passed. |
+| Arbitration suite (ARB-01..11) | 43 cases passed. |
+| ALMP suite (ALMP-01..12) | 34 cases passed. |
+| Link suite, seeds 1, 7, 42, 2026 | 49 cases passed per seed (41 original + E2E-01..08). |
 | RTL lint | Passed without warnings. |
-| Waveform run, seed 1 | 41 cases passed; `build/cxl_flit_link.vcd` generated. |
+| Waveform run (`make trace`, link seed 1) | 49 cases passed; `build/cxl_flit_link.vcd` generated. |
 | Reused FIFO and CRC generator | Byte-for-byte identical to the original repository files. |
 
-The default regression has 172 passing case executions: 5 codec/CRC, 3 sideband, and 41 link cases for each of four seeds. The waveform run repeats seed 1 separately.
+`make test` completed with exit status 0 in about 3 minutes 20 seconds: **430
+passing case executions** (7 + 3 + 88 + 59 + 43 + 34 + 4 × 49). No assertion
+failed and no watchdog expired.
 
-## Unit checks
+## Plan traceability
 
-The codec suite compares the CRC equations against an independent bit-serial calculation for 1,090 inputs: zero, all ones, all 1,024 single-bit inputs, and 64 pseudorandom inputs. It also checks 128 synthetic format/round-trip inputs, all 512 CXL golden fixtures, every bit position in the 256-byte wire frame (protected and reserved), and sideband field/parity behavior.
+| Plan ID | Cases | Notes |
+| --- | --- | --- |
+| CAP-01 | `CAP-01_target_profile` | Full profile, traffic on both protocols both ways. |
+| CAP-02 | `CAP-02_DP_sideband_late`, `CAP-02_DP_PHY_late` | Late readiness at either side. |
+| CAP-03, CAP-07 | 25 `CAP-07_*` peer-advertisement cases at DP and UP | Reference model `ref_adv_acceptable` predicts accept/reject; extra one-sided bits ignored; retimer, wrong/no role, Stack 1 only, multi-protocol with one stack, Format 5/6 without CXL 256B, streaming-only rejected with `ERR_MODE`. |
+| CAP-04 | `CAP-04_no_CXL256_at_DP/UP` | No implemented fallback, so the result is incompatible (`ERR_MODE`) with no traffic. |
+| CAP-05, CAP-06 | `CAP-05_*`, `CAP-06_*` | CXL.io required; CXL.mem enabled only when common; CXL.cache never advertised. |
+| CAP-08 | 9 `CAP-08_*_fin_*` cases | Invalid FinCap content detected by the UP; DP FinCap is a subset. |
+| CAP-09 | 12 `CAP-09_*` cases | Malformed routing/opcode/subcode/info, out-of-order and duplicate exchange messages; repeated Req.Active in Active; unsolicited PM response. |
+| CAP-10 | `CAP-10_parity_after_1..5_messages`, `CAP-10_reserved_fields_ignored` | Parity error at every exchange step. |
+| CAP-11 | 6 `CAP-11_*` cases | Per-message and total deadlines; matching Stall refreshes, unrelated Stall does not; separate Active-entry deadline. |
+| CAP-12 | `CAP-12_credit_*` | Sideband credit pause and exhaustion. |
+| CAP-13 | 14 `CAP-13_*reset_after_N_messages` | Common reset and PHY reset after every message count. |
+| CAP-14 | `CAP-14_change_after_commit_then_L2_reset` | Profile change takes effect only after L2/Reset renegotiation. |
+| CAP-15 | `CAP-15_on_wire_advertisement_used` | Resolution uses the advertisement as received. |
+| CAP-16 | `CAP-16_Format5_6_peer_resolves_Format4`, `CAP-16_68B_only_peer` | **Blocked claim** — see below. |
+| LSM-01 | 2 cases | Readiness hierarchy; cachemem waits for CXL.io. |
+| LSM-02, LSM-03 | 8 cases | Adapter- and PHY-initiated Retrain from A and B, drained and under traffic; all work preserved. |
+| LSM-04 | 8 `LSM-04_PHY_loss_{TX,RX}_beat_0..3` | Abrupt loss at each beat; uncertain work bounded. |
+| LSM-05, LSM-06 | 8 cases | LinkReset idle/traffic/partial FDI flit and Disabled hold/exit from each side; exact flush accounting. |
+| LSM-07 | 5 cases | LinkError from protocol, remote, in negotiation, L1, Retrain. |
+| LSM-08 | 5 cases | Concurrent LinkReset/Disabled/LinkError/Retrain/PM requests. |
+| LSM-09 | 7 cases | `rx_active_sts` held low per protocol and endpoint; LinkReset request dropped or delayed; contradicting response. |
+| LSM-10 | 2 cases | No stale capability or Active-entry message across PHY reset. |
+| LSM-11, LSM-12 | 7 cases | L1 wake from A, B, both; L2 and Reset exit; vLSM PMNAK with DP traffic; PM aborted by new work; Adapter PMNAK. |
+| LSM-13 | `LSM-13_repeated_transitions` | 10 iterations each of Retrain, LinkReset, and PM per initiator (A, B) and of Disabled per initiator. |
+| LSM-14 | 4 `LSM-14_crc_error_*` | CRC error per direction and protocol, then recovery. |
+| LSM-15 | 2 cases | Slow clock acknowledgment at startup; wake withheld in L1. |
+| ARB-01, ARB-02 | 4 cases | 256 flits single protocol each direction. |
+| ARB-03, ARB-04 | 8 weight cases | Grant sequence replayed against an independent WRR model; per-protocol wait bound checked. |
+| ARB-05 | 2 cases | Sparse protocol against saturated other. |
+| ARB-06 | 8 cases | RDI stall at each beat of each protocol; ownership held. |
+| ARB-07 | 8 cases | RX routing for io/cachemem/NOP/ALMP; unnegotiated, Stack 1, and illegal ALMPs rejected. |
+| ARB-08 | 3 cases | One vLSM held below Active or in L1 while the other runs. |
+| ARB-09 | `ARB-09_saturated_random_stalls` | 512 flits per stream, randomized RDI stalls. |
+| ARB-10 | `ARB-10_ALMP_bypasses_full_data_queue` | ALMP progress with full data queues. |
+| ARB-11 | 8 `ARB-11_linkerror_{io,cm}_beat_0..3` | Destructive transition during a granted flit; no prefix/suffix splice. |
+| ALMP-01 | `ALMP-01_generated_encodings` | All generated ALMPs match the fixture decoder. |
+| ALMP-02, -03 | 2 cases | Initial exchange; delayed protocol and responses. |
+| ALMP-04 | 4 cases | ALMP stalled at each beat. |
+| ALMP-05, -06 | 2 cases | ALMPs interleaved with data; simultaneous wakes. |
+| ALMP-07 | 14 cases | Duplicate, misdirected, reserved, L0p, invalid state/target ALMPs. |
+| ALMP-08 | 3 cases | L1 and L2 accept sequences; PMNAK gates then resumes. |
+| ALMP-09 | 2 cases | Corrupted first ALMP (CRC, no retry) and recovery; stopped PM status times out. |
+| ALMP-10 | 3 cases | Retrain during exchange; LinkReset discards pending exchange; reset with ALMP in flight. |
+| ALMP-11 | `ALMP-11_wake_under_saturation` | cachemem wake completed in 28 cycles under saturated CXL.io. |
+| ALMP-12 | 2 cases | ALMP-shaped bytes in CXL.io payload and sideband are not interpreted as ALMPs. |
+| E2E-01..08 | 8 cases in each link seed | See below. |
 
-The sideband suite checks two-slot credit exhaustion/recovery, ordering under packet-consumption pauses, and reset flushing. The transport is packet-level and does not model serial PHY pins.
+Arbitration fairness (ARB-04, both protocols eligible, grants over 96-flit
+windows): weights 1:1 → 96/95, max wait 1/1; 2:1 → 96/47, max wait 1/2;
+1:3 → 32/96; 4:4 → 96/92, max wait 4/4; 0:0 (treated as 1:1) → 96/95;
+15:1 → 96/6, cachemem max wait 15 flits; 0:5 → 20/96; 7:2 → 96/26. Every wait
+was within `weight[other]`.
 
-## Integrated cases
+## End-to-end scenarios
 
-- `startup_and_idle`
-- `single_A_to_B`
-- `single_B_to_A`
-- `full_duplex_256_flits`
-- `random_gaps_and_TX_stalls`
-- `TX_FIFO_saturation`
-- `RDI_stall_at_beat_0`
-- `RDI_stall_at_beat_1`
-- `RDI_stall_at_beat_2`
-- `RDI_stall_at_beat_3`
-- `reset_after_TX_beat_0`
-- `reset_after_TX_beat_1`
-- `reset_after_TX_beat_2`
-- `reset_after_TX_beat_3`
-- `reset_after_RX_beat_0`
-- `reset_after_RX_beat_1`
-- `reset_after_RX_beat_2`
-- `reset_after_RX_beat_3`
-- `PHY_not_ready`
-- `receiver_activation_wait`
-- `CRC0_error`
-- `CRC1_error`
-- `CRC_field_error`
-- `reverse_CRC_error`
-- `unsupported_header`
-- `unnegotiated_Stack1`
-- `reserved_header_ignored`
-- `reserved_bytes_ignored`
-- `adapter_NOP_filter`
-- `SB_control_parity`
-- `SB_data_parity`
-- `unsupported_adapter_mode`
-- `unsupported_CXL_mode`
-- `negotiation_timeout`
-- `negotiation_total_deadline`
-- `unexpected_SB_message`
-- `unexpected_startup_message`
-- `Stall_refreshes_timeout`
-- `reset_during_negotiation`
-- `PHY_loss_is_sticky`
-- `FDI_source_midflit_bubble`
+| Case | Seed 1 per-stream accepted (A→B / B→A) | Result |
+| --- | --- | --- |
+| E2E-01 full bring-up, both protocols | 64/64 io, 64/64 cm | All delivered in order. |
+| E2E-02 asymmetric capabilities | 32/32 io, cachemem disabled | Both sides operate CXL.io only. |
+| E2E-03 retrain and resume | 80/80 io, 80/80 cm | No loss or duplication; no renegotiation. |
+| E2E-04 LinkReset, new profile | 40/40 io, 8/8 cm | No old flit, message, or state leak. |
+| E2E-05 integrity error recovery | io 42/41, cm 41/41 | Error observed, work accounted, fresh traffic after recovery. |
+| E2E-06 power states with mixed traffic | 48/48 io, 48/48 cm | Correct drain and wake ordering. |
+| E2E-07 incompatible with early sources | 0 | No traffic accepted or delivered; bounded failure. |
+| E2E-08 seeded mixed traffic and transitions | see next table | Counters and queues close at every drained boundary. |
 
-The full-duplex case transfers 256 flits in each direction and requires at least 32 consecutive valid receive beats per direction. Randomized traffic exercises another 256 flits per direction with source gaps between flits and independent RDI TX stalls. Exact wire formatting and protocol-owned data are checked with separate scoreboards. Error cases require the expected sticky cause and prevent normal corrupted-flit delivery; peer LinkError coordination is checked where applicable.
+| Seed | Accepted per stream (io A→B, io B→A, cm A→B, cm B→A) | Flushed | Transitions (retrain / PM / LinkReset / Disabled) |
+| --- | --- | --- | --- |
+| 1 | 310, 289, 317, 307 | 56 | 6 / 5 / 4 / 2 |
+| 7 | 291, 295, 303, 302 | 52 | 6 / 6 / 4 / 2 |
+| 42 | 266, 270, 258, 258 | 85 | 5 / 3 / 4 / 5 |
+| 2026 | 293, 302, 298, 305 | 62 | 3 / 5 / 3 / 3 |
 
-The total-deadline test deliberately allows intermediate negotiation progress while delaying overall completion beyond the timeout. A separate Stall test runs beyond that deadline with valid matching Stall refreshes and then completes startup. Reset tests cover all four TX and RX beat positions and restart cleanly.
+Each stream exceeds the plan's 256-flit target in every seed.
+
+## Accounting and assertions
+
+At every drained boundary each endpoint/direction/protocol stream satisfies
+`accepted = delivered + sender tx_flush + receiver rx_flush` exactly. After an
+abrupt fault (PHY loss, CRC error without retry) the testbench additionally
+allows `uncertain ≤ wire-complete − received` flits, reported as `unc` in the
+logs; it never exceeded 2. Each stream sends fixture flits that are distinct
+within a 256-flit window (unique CXL.mem tag/address or CXL.io requester ID and
+payload), and every delivered flit is compared in order against that stream's
+expected queue, so loss, duplication, reordering, and misrouting fail the
+scoreboard. Streams longer than 256 flits reuse fixtures, so only a loss or
+duplication of exactly 256 consecutive flits could go undetected. ALMPs and NOPs are
+counted separately. Continuous checks: FDI/RDI acceptance and stability,
+owner held across stalls, `trdy` only in vLSM Active at a flit boundary, exact
+wire format per PID, state hierarchy (RDI ≥ Adapter ≥ vLSM), clock handshake
+before leaving Reset/L1, PM entry only after both vLSMs.
+
+## Transition coverage
+
+Explicit transition counters (Verilator does not support functional
+covergroups here). Union across suites:
+
+- vLSM: Reset→Active, Reset→LinkReset, Reset→LinkError, Active→Active.PMNAK,
+  Active.PMNAK→Active, Active→L1, Active→L2, Active→LinkReset, Active→Disabled,
+  Active→LinkError, L1→Retrain, L1→LinkError, L2→Reset, Retrain→Active,
+  LinkReset→Reset, LinkReset→LinkError, Disabled→Reset, LinkError→Reset.
+- Adapter and RDI: the same flows plus Active→Retrain, Retrain→LinkReset,
+  Retrain→LinkError, and RDI Active→Reset (PHY loss).
+
+Exclusions: L1→L2 and L2→Active directly (L2 exits through Reset by design);
+Retrain from the protocol side (vLSM Retrain is reported, not requested);
+Disabled→LinkError (not exercised);
+L0p and retry states (not implemented).
+
+## CAP-16: blocked completeness claim
+
+A CXL peer advertising only 68B flits would resolve to Format 2. Format 2 is not
+implemented, so `CAP-16_68B_only_peer` records the outcome (incompatible,
+`ERR_MODE`) and marks the claim **BLOCKED**. Per the plan, this means the design
+must not be described as fully interoperable; it supports the Format 4 profile
+only. `CAP-16_Format5_6_peer_resolves_Format4` passes: a peer advertising
+Formats 5/6 with CXL 256B resolves to Format 4 and runs traffic.
+
+## Changed expectations from the previous report
+
+| Previous | Now | Reason |
+| --- | --- | --- |
+| 5 codec cases | 7 | Added CXL.io golden vectors and ALMP/NOP decode; round-trip covers all PIDs. |
+| Codec sideband check, data `0x20008e` | `0x200084` | Unimplemented 68B/PCIe bits are no longer advertised (`ADAPTER_IMPL_MASK=0x84`). |
+| 41 link cases | 49 | E2E-01..08 added. |
+| `unsupported_header`: PID `11` raised `ERR_HEADER` | `ERR_ALMP` | PID `11` is now an ALMP; the case sends a malformed one. |
+| `unsupported_CXL_mode` removed CXL.mem | Removes CXL.io | CXL.mem alone is now a legal reduced profile; missing CXL.io is the incompatible case. |
+| Single-stream startup message count | Protocol-aware monitors | Startup now also includes ALMP exchanges and two interfaces. |
+| `reset_after_TX_beat_3` had no abort | 1 accepted flit counted as flushed | Per-stream abort accounting is now explicit. |
+
+## RTL issues found and fixed during verification
+
+- PHY forgot the protocol's NOP request across power removal, so a powered-off
+  link could not restart (`PHY_not_ready`).
+- ARB/MUX did not capture a NOP exit request during propagated LinkReset or
+  Disabled, so the link could stay in LinkReset.
+- ARB/MUX left LinkReset/Disabled before queues drained, letting stale flits
+  leak into the next run; exit now waits for empty TX and RX queues.
+- After LinkError recovery the ARB/MUX re-reported the cleared fault and
+  re-failed the link.
+- A partial FDI flit interrupted by an RDI-imposed LinkReset raised a false
+  framing error; it is now discarded and counted.
+- The adapter controller in Retrain asked the PHY for Active while the PHY was in
+  LinkReset, so the PHY left LinkReset early; the request now holds.
+- A duplicate Status.Active while Active raised `ERR_ALMP`; it is now ignored.
+- The WRR turn persisted across an abort, biasing the first post-recovery grant.
 
 ## Reproduce
 
@@ -81,7 +190,13 @@ make lint
 make trace
 ```
 
-Logs are regenerated under `build/`. The [README](README.md) documents modeled behavior and excluded features. Passing these suites verifies the selected digital adapter subset, not complete CXL/UCIe conformance or memory execution.
+Logs are written under `build/` (see the [README](README.md) for the list).
+
+## Not claimed
+
+These results verify the tested digital profile above. They do not claim retry
+or replay support, physical 8 GT/s (or any) line rate, complete CXL
+transactions or devices, 68B/Format 2 fallback, or CXL/UCIe conformance.
 
 ## Reused source fingerprints
 

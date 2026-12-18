@@ -1,170 +1,338 @@
 # CXL flit adapter simulation
 
-This self-contained milestone transports CXL.mem request/response fixtures between two modeled chiplets through UCIe 1.0 Standard 256-byte Format 4 adapters. It adds flit assembly, formatting, CRC, packet-level sideband negotiation, and modeled PHYs to the earlier raw-link work.
+This self-contained milestone connects two modeled chiplets through UCIe 1.0
+adapters that carry CXL traffic in Standard 256-byte Format 4. Each endpoint has
+separate CXL.io and CXL.cachemem protocol interfaces, a CXL ARB/MUX with one
+virtual link state machine (vLSM) per interface, ARB/MUX Link Management Packets
+(ALMPs), sideband capability negotiation, and an Adapter link state machine with
+Retrain, LinkReset, Disabled, LinkError, L1, and L2 flows.
 
-The simulation implements a selected FDI/RDI mainband and startup subset. It does not implement a complete CXL device, memory execution, electrical PHY, or all UCIe states. The [implemented boundaries](#implemented-boundaries) below identify the modeled behavior explicitly.
+The simulation implements a declared digital subset. It does not implement a
+CXL device, memory execution, cache coherence, retry/replay, an electrical PHY,
+or every UCIe/CXL option. The [boundaries](#implemented-boundaries) section
+lists what is and is not claimed.
 
 ## Build and run
 
-Requirements: Verilator with SystemVerilog timing/assertion support, a C++ compiler, GNU Make, and Python 3. Python uses only the standard library. The initial regression used Verilator 5.055 devel.
-
-From the repository root:
+Requirements: Verilator with SystemVerilog timing/assertion support, a C++
+compiler, GNU Make, and Python 3 (standard library only). The regression was
+run with Verilator 5.055 devel.
 
 ```bash
-make -C ucie_cxl_flit_link test
+make -C ucie_cxl_flit_link test    # fixtures + all suites
 make -C ucie_cxl_flit_link lint
-make -C ucie_cxl_flit_link trace
+make -C ucie_cxl_flit_link trace   # build/cxl_flit_link.vcd, link suite seed 1
 ```
 
-Or enter this folder and run `make test`, `make lint`, or `make trace`. The test target verifies the saved fixtures, runs codec/CRC and sideband unit suites, then runs the complete link suite with seeds `1 7 42 2026`. Errors and timeouts produce a nonzero exit status.
+`make test` checks the saved fixtures and then runs every suite. Any failure,
+assertion, or watchdog timeout gives a nonzero exit status.
 
-```bash
-make test-link SEEDS=42   # one integration seed
-make clean               # delete generated build artifacts
-```
+| Target | Suite | Log |
+| --- | --- | --- |
+| `fixtures` | Regenerate fixtures in memory and compare with `tb/fixtures/` | console |
+| `test-codec` | Format 4 codec and CRC unit suite | `build/codec.log` |
+| `test-sideband` | Sideband transport unit suite | `build/sideband.log` |
+| `test-capability` | CAP-01..16 capability negotiation | `build/capability.log` |
+| `test-state` | LSM-01..15 Adapter/RDI/vLSM states and recovery | `build/state.log` |
+| `test-arbmux` | ARB-01..11 arbitration and demultiplexing | `build/arbmux.log` |
+| `test-almp` | ALMP-01..12 ALMP generation, reception, and vLSM handling | `build/almp.log` |
+| `test-link` | Original 41 link cases plus E2E-01..08, per seed | `build/link_seed_<seed>.log` |
 
-Logs are `build/codec.log`, `build/sideband.log`, and `build/link_seed_<seed>.log`. `make trace` creates `build/cxl_flit_link.vcd` for seed 1, viewable in GTKWave or another VCD viewer. Build artifacts are ignored by Git. The [test report](TEST_RESULTS.md) records the completed validation.
+`make test-link SEEDS=42` runs one seed (default `1 7 42 2026`). `make clean`
+deletes generated build artifacts. The [test report](TEST_RESULTS.md) records
+the completed validation and traceability to the
+[test plan](ADAPTER_TEST_PLAN.md).
 
 ## Architecture
 
-For the full module-level view, see the [implementation block diagrams](BLOCK_DIAGRAM.md).
-They show both chiplets, all six FIFOs, the codec's CRC instances, sideband
-directions, control connections, and a step-by-step flit transfer.
-
-Both endpoints have a TX and RX path; the diagram shows one data direction and the shared control exchange.
+The [block diagrams](BLOCK_DIAGRAM.md) show every instance. Endpoint A (index 0)
+is the Downstream Port (DP); endpoint B (index 1) is the Upstream Port (UP).
+Each endpoint has two FDI protocol interfaces on one CXL stack (Stack 0):
+protocol index 0 is CXL.io and index 1 is CXL.cachemem.
 
 ```mermaid
 flowchart LR
-    A["A CXL fixture source"] --> F["FDI TX subset"]
-    F --> T["Collect 4 beats<br/>format + CRC<br/>TX flit FIFO"]
-    T --> P["A PHY model<br/>RDI TX subset"]
-    P --> C["Two-cycle channel"]
-    C --> Q["B PHY model<br/>RDI RX valid"]
-    Q --> R["Collect 4 beats<br/>check CRC<br/>RX flit FIFO"]
-    R --> B["FDI RX valid<br/>B fixture checker"]
-    SA["A sideband + startup"] <--> SB["Modeled sideband packet transport"]
-    SB <--> SC["B sideband + startup"]
+    IO["CXL.io BFM<br/>FDI [0]"] --> D
+    CM["CXL.cachemem BFM<br/>FDI [1]"] --> D
+    AM["ARB/MUX<br/>vLSMs + ALMPs"] -- "ALMP bytes,<br/>eligibility" --> D
+    D["Datapath<br/>per-protocol TX queues<br/>ALMP > WRR arbiter<br/>format + CRC"] --> P["PHY model<br/>RDI"]
+    P --> C["Two-cycle mainband"] --> Q["Peer PHY"] --> R["Peer datapath<br/>CRC/header check<br/>PID demultiplexer"]
+    R --> RI["Peer CXL.io FDI [0]"]
+    R --> RC["Peer cachemem FDI [1]"]
+    R -- "ALMP bytes" --> RA["Peer ARB/MUX"]
+    CT["Adapter control<br/>capabilities + Adapter LSM"] <--> SB["Sideband transport"] <--> PC["Peer adapter control"]
 ```
 
-The reverse mainband direction has independent data storage and operates simultaneously. Sideband is a separate path. There is no receive-ready signal on either FDI or RDI mainband; the protocol BFM drains every valid receive beat.
+Both directions run simultaneously. There is no receive-ready signal on FDI or
+RDI mainband; protocol BFMs drain every valid receive beat.
 
-Defaults are a common 100 MHz simulation clock, common active-low reset, 512-bit data buses, four-entry complete-flit FIFOs, two clocks of mainband channel latency, and one enabled stack. Each flit takes four accepted 64-byte TX transfers. Partial-flit assembly storage is separate from the FIFOs.
+Defaults: common clock and active-low reset, 512-bit beats, four beats per flit,
+four-entry flit FIFOs per protocol per direction, two-clock mainband latency,
+two-slot sideband transport. Simulation-time parameters on the top module
+(`TIMEOUT_CYCLES`, `VLSM_PMNAK_CYCLES`, `VLSM_PM_TIMEOUT_CYCLES`,
+`ADAPTER_PMNAK_CYCLES`, `PM_HOLDOFF_CYCLES`, `PM_RETRY_CYCLES`, `READY_CYCLES`,
+`RETRAIN_CYCLES`, `LOSS_CYCLES`, `LINKERROR_CYCLES`) default to specification-like
+values at 100 MHz; the testbenches override them with small values.
 
 ## Formatting and integrity
 
-Byte zero occupies bits `[7:0]`. Beat zero carries bytes 0 through 63. This implementation targets the CXL.cachemem mapping of Format 4 in UCIe 1.0 Section 3.2.3, Figure 30.
+Byte zero occupies bits `[7:0]`; beat zero carries bytes 0–63. Every mainband
+flit uses Format 4 (UCIe 1.0 Section 3.2.3). Byte 0 bits `[7:6]` are the
+protocol identifier (PID):
 
-| Bytes | TX treatment | RX treatment |
+| PID | Source/sink | TX treatment | RX treatment |
+| --- | --- | --- | --- |
+| `00` NOP | Adapter | Not generated in normal operation | Checked, counted, filtered |
+| `01` CXL.io | FDI [0] | PID checked at FDI assembly; bit 4 (DLLP type) preserved | Routed to CXL.io RX queue |
+| `10` cachemem | FDI [1] | PID checked at FDI assembly | Routed to cachemem RX queue |
+| `11` ALMP | ARB/MUX | Built from four ALMP bytes at flit bytes 2–5 | Bytes 2–5 to the ARB/MUX, never to FDI |
+
+| Bytes | TX | RX |
 | --- | --- | --- |
-| 0–1 | Cachemem identifier, Stack 0, no-retry header; required reserved bits zero. | Validate supported protocol/stack; ignore reserved fields. |
-| 2–239 | Preserve CXL HBR slots: one 14-byte H-slot and fourteen 16-byte G-slots. | Preserve protocol information. |
-| 240–241 | Preserve CXL credit-return bytes. | Preserve protocol information. |
-| 242–251 | Zero the ten reserved bytes. | Ignore and clear before protocol delivery. |
-| 252–253 | Insert CRC0, least-significant byte first. | Compare against independently recomputed CRC0. |
-| 254–255 | Insert CRC1, least-significant byte first. | Compare against independently recomputed CRC1. |
+| 0–1 | PID, Stack 0, no-retry header; required reserved bits zero | Validate PID/Stack; ignore reserved bits |
+| 2–241 | Protocol information preserved | Protocol information preserved |
+| 242–251 | Zeroed | Ignored and cleared before delivery |
+| 252–253 | CRC0 over bytes 0–127, LSB first | Compared with recomputed CRC0 |
+| 254–255 | CRC1 over bytes 128–241 (zero-padded to 128 bytes), LSB first | Compared with recomputed CRC1 |
 
-CRC0 covers bytes 0–127. CRC1 covers bytes 128–241 and is padded with fourteen zero bytes to form the generator's 128-byte input. Reserved bytes 242–251 are not in either CRC input. Both CRCs use polynomial `0x8005`, zero initial state, and the specification's byte/bit order.
+TX queues store unformatted protocol flits. Formatting and CRC insertion happen
+once, at the serializer, for whichever source owns the RDI (one codec instance
+per endpoint). RX checks the complete candidate before delivery or ALMP effect;
+a corrupt flit is never delivered. Stack 1, an unknown PID, or a flit for a
+protocol whose vLSM receiver is not open raises an error.
 
-The copied CRC generator is unchanged. New mapping logic supplies the correct bytes and inserts the results. The RX path checks a complete candidate flit before pushing it into the RX FIFO; corrupt data is not delivered speculatively. Adapter NOPs are checked and filtered. Unsupported protocol identifiers and Stack 1 are errors. Synthetic all-zero/all-one/random protocol bytes are used only for codec robustness testing and are not labeled legal CXL messages.
+## FDI and RDI interfaces
 
-On the protocol interface, adapter-owned bytes are cleared and byte zero's cachemem identifier is restored. Tests compare this canonical protocol view and separately verify the exact formatted wire bytes.
-
-## FDI and RDI subset
-
-The top-level arrays use index 0 for endpoint A (DP/host) and index 1 for endpoint B (UP/device).
+Top-level FDI arrays are `[endpoint][protocol]`.
 
 | Port group | Meaning |
 | --- | --- |
-| `fdi_lp_data_i`, `fdi_lp_valid_i`, `fdi_lp_irdy_i` | Protocol-to-adapter data and source indications. |
-| `fdi_pl_trdy_o` | Adapter can accept the TX beat. Acceptance requires valid, irdy, and trdy at the rising edge. |
-| `fdi_pl_data_o`, `fdi_pl_valid_o` | Adapter-to-protocol receive beats; always consumed when valid. |
-| `fdi_lp_state_req_i`, `fdi_lp_rx_active_sts_i` | Protocol BFM's requested state and receiver-active acknowledgment. |
-| `fdi_pl_state_sts_o`, `fdi_pl_inband_pres_o`, `fdi_pl_protocol_vld_o`, `fdi_pl_rx_active_req_o` | Adapter startup/status indications. |
-| `active_o`, `error_o` | Per-endpoint readiness and sticky first error cause. |
+| `fdi_lp_data_i`, `fdi_lp_valid_i`, `fdi_lp_irdy_i`, `fdi_pl_trdy_o` | TX beat; transfers when valid, irdy, and trdy are all high at the clock edge. |
+| `fdi_pl_data_o`, `fdi_pl_valid_o` | RX beat; always consumed. |
+| `fdi_lp_state_req_i`, `fdi_pl_state_sts_o` | Requested and current vLSM state (NOP/Reset, Active, Active.PMNAK, L1, L2, LinkReset, Retrain, Disabled, LinkError). |
+| `fdi_pl_rx_active_req_o`, `fdi_lp_rx_active_sts_i` | Receiver-enable handshake before Active. |
+| `fdi_pl_stallreq_o`, `fdi_lp_stallack_i` | Drain handshake before PM entry; the BFM acknowledges at a flit boundary. |
+| `fdi_lp_wake_req_i`, `fdi_pl_wake_ack_o` | Wake from Reset/L1. |
+| `fdi_pl_clk_req_o`, `fdi_lp_clk_ack_i` | Clock handshake; leaving Reset or L1 and asserting `rx_active_req` in Reset require it. |
+| `fdi_pl_inband_pres_o`, `fdi_pl_protocol_vld_o` | Negotiation completed; this protocol was negotiated. |
+| `fdi_lp_linkerror_i` | Protocol-directed LinkError. |
 
-RDI between adapter and PHY uses the corresponding data, valid, irdy, trdy, state-request, and state-status signals. RX has data and valid only. The adapter reserves FIFO capacity before accepting a new TX flit. Once a TX flit begins, its source must keep valid and irdy asserted until all four beats are accepted, including across trdy stalls. The data word remains stable while stalled. A source bubble in the middle of an FDI flit is reported as a framing error.
+`trdy` for a new flit requires the interface's vLSM Active, no stall request,
+no destructive transition in progress, and queue space. Once a flit starts, the
+source must hold valid/irdy and stable data until all four beats are accepted;
+a source bubble mid-flit is a framing error. The common clock never stops; the
+clock/wake handshakes are modeled as protocol handshakes only.
 
-Mainband traffic is gated until activation. Clock-gating/wake handshakes are outside the selected subset because both endpoints use one always-running clock. Only Reset, Active, and LinkError are operational states; this is not the full interface state machine.
+The adapter–PHY RDI carries data/valid/irdy/trdy for TX, data/valid for RX, and
+state request/status. RDI state coupling between the two PHYs (retrain, stall,
+PM agreement, peer loss) is an abstract `link_o/peer_i` bundle, not
+PHY-originated sideband messages.
 
-## Sideband and startup
+## Capability negotiation
 
-Sideband packets use an internal `{data[63:0], header[63:0]}` representation. The header uses UCIe 1.0 Figure 103's opcode, message code/subcode, information, routing, and CP/DP positions. A no-data packet has a zero data half. This representation is a packet-level PHY model, not a serialization of the standard sideband pins or cfg bus phases.
-
-The DP initiates these standard-encoded exchanges in order:
+The DP initiates the standard-encoded sideband exchange:
 
 ```text
-A → B  AdvCap.Adapter
-B → A  AdvCap.Adapter
-A → B  FinCap.Adapter
-A → B  AdvCap.CXL
-B → A  AdvCap.CXL
-A → B  FinCap.CXL
+A → B  AdvCap.Adapter     B → A  AdvCap.Adapter     A → B  FinCap.Adapter
+A → B  AdvCap.CXL         B → A  AdvCap.CXL         A → B  FinCap.CXL
 ```
 
-After capability agreement, each protocol BFM requests Active. Both adapters exchange `LinkMgmt.Adapter0.Req.Active` and `Rsp.Active`. Responses require the local receiver-active acknowledgment. An endpoint becomes active only after its request and response have actually entered transport and the peer's response has been received.
+followed by `LinkMgmt.Adapter0.Req.Active`/`Rsp.Active` in both directions.
 
-Each modeled local sideband transport has two message slots. The controller tracks two credits, consumes a credit on acceptance, and receives it back when its local PHY transport consumes the queued packet. The two-clock transport preserves packet order. These are local modeled RDI credits, not mainband or CXL protocol credits. Serial sideband framing and physical sideband training are not implemented.
+**Advertisement contract.** `adapter_caps_i`/`cxl_caps_i` are the protocol
+layer's desired capabilities. Each endpoint advertises them masked by what this
+RTL implements: Adapter `0x84` (CXL 256B Flit Mode and Stack 0 Enable), with
+the endpoint's DP/UP role bit added, and CXL `0x16` (CXL.io, CXL.mem, and
+CXL 2.0 capable). Unimplemented options — retry, 68B, PCIe flit, streaming,
+Formats 5/6, Stack 1, multi-protocol, CXL.cache — are never advertised even if
+requested, so they cannot be selected.
 
-Control parity protects the header excluding the data-parity bit; data parity protects the data half. Both use even parity. Matching capability Stall messages reset the negotiation timeout without advancing negotiation. Other message progress does not restart the total capability-exchange deadline. Active entry gets a separate deadline. Unsupported or out-of-order messages cause a sticky error. The default timeout is 800,000 clocks, corresponding to 8 ms at 100 MHz; the integration test overrides it to 64 clocks. It counts only while RDI is Active.
+**Acceptance.** A received advertisement is rejected (`ERR_MODE`) if the role bit
+is wrong, a retimer is indicated, multi-protocol is requested without both
+stacks, Format 5/6 is advertised without CXL 256B, or no common Format 4
+operation exists. Extra one-sided capabilities are accepted and ignored. The
+UP checks that FinCap is a subset of both advertisements and contains no bits
+outside the implemented set; the DP derives FinCap from the advertisements as
+seen on the wire.
 
-## Error and reset behavior
+**Resolution.** Format 4 is selected. CXL.io must be common; if CXL.mem is also
+common, cachemem is enabled, otherwise only CXL.io runs. FinCap values appear on
+`fin_adapter_o`/`fin_cxl_o`.
 
-| `error_o` | Cause |
+Sideband packets use an internal `{data[63:0], header[63:0]}` form with UCIe 1.0
+Figure 103 fields; control parity covers header bits 0–61 and data parity covers
+the data half (even parity). Malformed, out-of-order, or duplicate exchange
+messages give `ERR_SB_PROTOCOL`. Matching capability Stall messages refresh the
+per-message timer; unrelated Stalls do not, and the total exchange deadline is
+never extended. Active entry has its own deadline. Timeouts count only while RDI
+is Active. Each controller has two local sideband credits returned when its
+local transport consumes a packet.
+
+## Link states and recovery
+
+The hierarchy is RDI (PHY) → Adapter LSM (`u_ctrl`) → vLSMs (`u_arbmux`) → FDI.
+Destructive states propagate down from the Adapter to both vLSMs; vLSM requests
+resolve upward with priority Disabled > LinkReset > exit > PM (only when every
+enabled vLSM requests PM) > Active.
+
+| State flow | Contract |
 | --- | --- |
-| 0 | No error |
+| Startup | PHY ready, capability exchange, Adapter Active, then per-vLSM ALMP handshake (Req.Active/Status.Active each way). The UP waits for the DP's first ALMP. CXL.cachemem cannot go Active before CXL.io. |
+| Retrain | Requested by `retrain_req_i` (adapter) or `phy_retrain_i` (PHY). Mainband pauses at a flit boundary; queued and in-flight work is preserved and resumes. vLSMs report Retrain and return to Active without renegotiation. |
+| L1 / L2 | UP initiates per vLSM after FDI stall/drain; DP accepts or answers PMNAK after its window if it still has work. When every enabled vLSM is in PM, the adapters agree PM over sideband (Adapter PMNAK possible). Wake from L1 retrains; L2 exits through Reset and fresh negotiation. New work aborts a pending PM request. |
+| LinkReset / Disabled | Requested by either side's protocol layer. Queues flush; every flushed flit is counted in `tx_flush_count_o` (sender) or `rx_flush_count_o` (receiver). Exit to Reset only after both queues are empty and the protocol requests NOP; a new negotiation follows, possibly with a different profile. Disabled holds until all protocol requests are NOP. |
+| LinkError | Entered on any detected error or remote `LinkMgmt.RDI.Req.LinkError`. Traffic stops; queues flush. Exit needs `error_clear_i` and the PHY's minimum LinkError residency, then Reset and fresh negotiation. |
+| PHY loss | Disabling a PHY mid-traffic is an abrupt fault: work that finished on the wire but was not received is reported as uncertain (≤ wire-complete − received), never duplicated. |
+
+Accounting closes at every drained boundary:
+`accepted = delivered + tx_flush + rx_flush (+ uncertain after an abrupt fault)`,
+per endpoint, direction, and protocol. ALMPs and NOPs are counted separately
+(`almp_*_count_o`, `nop_count_o`). Partial FDI assemblies discarded by a
+destructive transition are counted in `tx_partial_count_o`/`rx_partial_count_o`
+and are never concatenated with a later flit.
+
+## ARB/MUX and ALMPs
+
+**TX arbitration.** Grants happen only at flit boundaries. A pending ALMP always
+wins. Otherwise eligible CXL.io and cachemem queues share the RDI by weighted
+round robin: `arb_weight_i[e][p]` (4 bits, 0 treated as 1) is the number of
+consecutive grants a protocol keeps while the other is also eligible. A protocol
+that is eligible therefore waits at most `weight[other]` flits. When only one is
+eligible it gets every grant. Once its first beat is presented, the owner stays
+fixed until all four beats are accepted, including across RDI stalls.
+
+**ALMP format.** CXL 3.0 vLSM ALMPs in flit bytes 2–5: byte 3 = `0x08`
+(vLSM ALMP), byte 4 = request bit and state, byte 5 = target vLSM (1 CXL.io,
+2 cachemem). Supported requests are Active, L1, and L2; statuses are Reset,
+Active, PMNAK, L1, L2, and Retrain. Status ALMPs are sent before requests,
+CXL.io before cachemem.
+
+**ALMP receive rules.** `ERR_ALMP` for: unknown message type, reserved/L0p
+messages, invalid target or a target that was not negotiated, request states
+other than Active/L1/L2, PM requests sent to the UP, PM status without an
+outstanding request, PMNAK without a request, and unsolicited status. A repeated
+Req.Active is answered again; a duplicate Status.Active while Active is ignored.
+A missing PM response times out.
+
+## Errors
+
+`error_o` is the current cause; `first_error_o` is sticky until `rst_n`.
+
+| Code | Cause |
+| --- | --- |
+| 0 | None |
 | 1 | CRC mismatch |
-| 2 | Unsupported mainband header/protocol/stack |
-| 3 | Sideband parity failure |
+| 2 | Unsupported mainband header, PID, or stack; flit for a closed vLSM |
+| 3 | Sideband parity |
 | 4 | Unsupported or out-of-order sideband message |
-| 5 | Startup/negotiation timeout |
-| 6 | Incompatible capability/mode selection |
-| 7 | Buffer overflow |
+| 5 | Negotiation, Active-entry, or PM timeout |
+| 6 | Incompatible capability selection |
+| 7 | RX queue overflow |
 | 8 | Remote LinkError request |
-| 9 | Mid-flit source bubble |
-| 10 | PHY status lost |
+| 9 | FDI mid-flit source bubble |
+| 10 | PHY status lost or illegal RDI transition |
+| 11 | Illegal or unexpected ALMP |
+| 12 | Protocol-directed LinkError (`fdi_lp_linkerror_i`) |
 
-The first error remains latched until common reset. Normal traffic stops; a standard-encoded `LinkMgmt.RDI.Req.LinkError` is sent through sideband, and the peer responds and enters its error state. In this restricted model, the combined endpoint controller generates these PHY-sourced notifications. No replay or automatic retraining occurs. Sideband remains operational for error coordination.
+The detecting adapter sends `LinkMgmt.RDI.Req.LinkError`; the peer responds and
+enters LinkError. There is no retry: corrupted work is lost and accounted, not
+replayed.
 
-Reset clears queues, partial-flit assembly, beat counters, credits, startup flags, and errors. A reset during a partial transfer discards it. Stopped in-flight traffic after LinkError is not resumed; reset is required. No malformed flit is delivered normally. FIFO memory need not be cleared because reset invalidates its entries.
+## Test controls
 
-## Models and test controls
+These top-level inputs are simulation controls, not UCIe wires:
 
-The following top-level inputs are simulation controls rather than UCIe wires:
+- `adapter_caps_i`, `cxl_caps_i`: protocol layer's desired capabilities.
+- `arb_weight_i`: WRR weights per endpoint and protocol.
+- `retrain_req_i`, `phy_retrain_i`: adapter- or PHY-initiated Retrain.
+- `error_clear_i`: leave LinkError after minimum residency.
+- `phy_enable_i`: PHY power; removing it is an abrupt link loss.
+- `rdi_tx_allow_i`: legal local RDI TX stalls.
+- `mainband_xor_i`, `mb_inject_valid_i`/`mb_inject_data_i`: corrupt or inject
+  mainband beats after formatting.
+- `sb_allow_i`, `sb_drop_i`, `sideband_xor_i`, `sb_inject_valid_i`/`sb_inject_packet_i`:
+  pause, drop, corrupt, or inject sideband packets.
 
-- `adapter_caps_i`, `cxl_caps_i`: the protocol BFM's advertised capability profile.
-- `phy_enable_i`: allow a PHY to reach modeled readiness after eight clocks.
-- `rdi_tx_allow_i`: impose legal local RDI TX stalls.
-- `mainband_xor_i`: flip selected outgoing mainband bits after formatting/CRC.
-- `sb_allow_i`, `sb_drop_i`, `sideband_xor_i`: pause modeled local packet consumption, drop packets, or inject sideband corruption.
-- `sb_inject_valid_i`, `sb_inject_packet_i`: inject a packet at the sideband receiver for negative tests.
+Observation outputs include wire taps (`wire_*`, `sb_wire_*`), per-protocol
+accept/sent/received/delivered/flush/partial counters, ALMP and NOP counters,
+FIFO full flags, partial-beat indices, adapter and RDI state, and sideband
+credits.
 
-`wire_data_o`/`wire_valid_o` and `sb_wire_packet_o`/`sb_wire_valid_o` expose channel observations. Data-path counters, FIFO full flags, partial-beat indices, and sideband credit/counter outputs support test and waveform inspection.
+## Testbench structure
+
+`tb/link_harness.svh` is shared by the link-level suites. It provides
+goal-driven per-interface protocol BFMs (bring-up, PM, wake, stall
+acknowledgment, randomized response delays), RDI stall injection, monitors for
+FDI acceptance and exact wire formatting, per-stream delivery scoreboards with
+in-order comparison of distinct fixture flits, sideband and ALMP logs, continuous invariants (FDI ownership
+and stability, `trdy` only in vLSM Active, state hierarchy, clock-handshake
+ordering, PM only after vLSMs), transition coverage counters, and a watchdog that
+dumps a state trace on expiry. Reference models in `tb/reference_pkg.sv`
+(serial CRC, byte-level formatting, capability acceptance, sideband packet
+construction) and the WRR replay in `tb_arbmux.sv` are written independently of
+the RTL.
 
 ## Source map
 
 | File | Responsibility |
 | --- | --- |
-| [rtl/ucie_flit_pkg.sv](rtl/ucie_flit_pkg.sv) | Sizes, canonicalization, capabilities, sideband encoding, error/state types. |
-| [rtl/ucie_flit_codec.sv](rtl/ucie_flit_codec.sv) | Format 4 field placement and two-CRC encode/check. |
-| [rtl/ucie_adapter_datapath.sv](rtl/ucie_adapter_datapath.sv) | Four-beat collection, complete-flit FIFOs, serialization, and NOP filtering. |
-| [rtl/ucie_adapter_ctrl.sv](rtl/ucie_adapter_ctrl.sv) | Capability exchange, local message credits, activation, timeout, and error coordination. |
-| [rtl/ucie_phy_model.sv](rtl/ucie_phy_model.sv) | Modeled RDI readiness/state and transmit acceptance. |
-| [rtl/ucie_mainband_channel.sv](rtl/ucie_mainband_channel.sv) | Fixed-delay valid/data transport and bit injection. |
-| [rtl/ucie_sideband_transport.sv](rtl/ucie_sideband_transport.sv) | Two local packet slots, credit return, and delayed packet delivery. |
-| [rtl/ucie_cxl_flit_link_top.sv](rtl/ucie_cxl_flit_link_top.sv) | Two endpoint assemblies and channel connections. |
-| [rtl/ucie_sync_fifo.v](rtl/ucie_sync_fifo.v), [rtl/ucie_crc_gen.sv](rtl/ucie_crc_gen.sv) | Unmodified copies of the original repository building blocks. |
-| [tb/reference_pkg.sv](tb/reference_pkg.sv) | Independent serial CRC and byte-level reference formatting. |
-| [tb/tb_codec.sv](tb/tb_codec.sv), [tb/tb_sideband.sv](tb/tb_sideband.sv), [tb/tb_cxl_link.sv](tb/tb_cxl_link.sv) | Unit and two-endpoint regressions. |
-| [tools/generate_fixtures.py](tools/generate_fixtures.py) | Generate and independently decode/check 512 CXL.mem fixture vectors and golden wire frames. |
+| [rtl/ucie_flit_pkg.sv](rtl/ucie_flit_pkg.sv) | Sizes, states, PIDs, capability masks, sideband/ALMP encoding, error type |
+| [rtl/ucie_flit_codec.sv](rtl/ucie_flit_codec.sv) | Format 4 per-PID formatting and two-CRC encode/check |
+| [rtl/ucie_adapter_datapath.sv](rtl/ucie_adapter_datapath.sv) | FDI assembly, per-protocol queues, ALMP/WRR arbiter, serializer, RX demultiplexer, flush accounting |
+| [rtl/ucie_arbmux.sv](rtl/ucie_arbmux.sv) | vLSMs, ALMP TX/RX, FDI state/handshakes, PM coordination |
+| [rtl/ucie_adapter_ctrl.sv](rtl/ucie_adapter_ctrl.sv) | Capability exchange, Adapter LSM, sideband credits, timers, LinkError |
+| [rtl/ucie_phy_model.sv](rtl/ucie_phy_model.sv) | Behavioral RDI state, readiness, retrain, PM, loss |
+| [rtl/ucie_mainband_channel.sv](rtl/ucie_mainband_channel.sv) | Fixed-delay mainband transport and corruption/injection |
+| [rtl/ucie_sideband_transport.sv](rtl/ucie_sideband_transport.sv) | Two local packet slots, credit return, delayed delivery |
+| [rtl/ucie_cxl_flit_link_top.sv](rtl/ucie_cxl_flit_link_top.sv) | Two endpoints and channel connections |
+| [rtl/ucie_sync_fifo.v](rtl/ucie_sync_fifo.v), [rtl/ucie_crc_gen.sv](rtl/ucie_crc_gen.sv) | Unmodified copies of the original repository building blocks |
+| [tb/reference_pkg.sv](tb/reference_pkg.sv) | Independent reference models |
+| [tb/link_harness.svh](tb/link_harness.svh) | Shared DUT, BFMs, monitors, scoreboards |
+| [tb/tb_codec.sv](tb/tb_codec.sv), [tb/tb_sideband.sv](tb/tb_sideband.sv) | Unit suites |
+| [tb/tb_capability.sv](tb/tb_capability.sv), [tb/tb_state.sv](tb/tb_state.sv), [tb/tb_arbmux.sv](tb/tb_arbmux.sv), [tb/tb_almp.sv](tb/tb_almp.sv) | Plan suites CAP, LSM, ARB, ALMP |
+| [tb/tb_cxl_link.sv](tb/tb_cxl_link.sv) | Original link cases and E2E scenarios, seeded |
+| [tools/generate_fixtures.py](tools/generate_fixtures.py) | CXL.mem, CXL.io, and ALMP fixtures with independent decoders |
 
-## CXL fixtures and implemented boundaries
+## Fixtures
 
-The fixtures exercise CXL 3.0 HBR H4 MemRd, H14 full-line MemWr, H15 MemData, and H7 Cmp encodings. Data headers are followed by four implicit 16-byte data slots. Unused generic slots carry invalid headers. Addresses are 64-byte aligned; LD-ID, poison, and load are zero. HDM-H reads use No-Op metadata; writes use Meta0-State with value zero. The fixture generator checks these choices against a separately written field decoder and records tags, addresses, and data in `tb/fixtures/manifest.json`.
+- **CXL.mem** (`manifest.json`, 512 frames): CXL 3.0 HBR H4 MemRd, H14 full-line
+  MemWr, H15 MemData, H7 Cmp; unused slots carry invalid headers.
+- **CXL.io** (`io_manifest.json`, 512 frames, 256 per direction): CXL PM vendor-defined
+  messages (Agent Info, PM Request, Credit Return) as 4-DW-data TLP bytes at
+  flit bytes 2–33. Data Link Layer framing is not modeled or decoded.
+- **ALMP** (`almp_manifest.json`, 20 frames): every supported request/status
+  combination for both vLSMs.
 
-To regenerate fixtures intentionally, run `python3 tools/generate_fixtures.py`. Normal `make test` uses `--check` and fails if saved fixtures do not match the generator.
+Each fixture is checked by a separately written decoder. `python3
+tools/generate_fixtures.py` regenerates them; `make test` uses `--check` and fails
+on any difference.
 
-The broader capability profile is supplied by the protocol BFM. `ADAPTER_CAPS=0x8e` includes legacy 68B/PCIe capability bits, and `CXL_CAPS=0x16` includes CXL.io, CXL.mem, and CXL 2.0 capability information, as required for the modeled negotiation. Only Format 4 is selected and only CXL.mem traffic is exercised. CXL.io, PCIe/68B fallback operation, ALMP/ARB-MUX, protocol credit engines, enumeration, a memory backend, coherence, replay, CDC, power management, serial PHY training, and electrical behavior are not implemented. The capability profile is not a claim that those operational features exist in this prototype.
+## Implemented boundaries
 
-A complete implementation must supply the protocol-side capabilities and operational behavior consistently and extend the state machines. The current tests establish the documented adapter transport subset, not CXL/UCIe conformance.
+Tested profile: UCIe 1.0 Format 4, CXL 256B, CRC on, retry off, Stack 0,
+CXL.io + CXL.cachemem (CXL.mem traffic), DP at A and UP at B, common clock,
+behavioral PHY.
 
-References: the repository's UCIe 1.0 specification, Sections 3.1, 3.2.3, 3.6, 6.1.2–6.1.3, 8.1.4, 8.2.4, and 8.2.7; and the [public CXL 3.0 specification](https://computeexpresslink.org/wp-content/uploads/2024/02/CXL-3.0-Specification.pdf), Figures 4-41, 4-52, 4-58, 4-64, 4-66, and Tables C-5/C-7. The PDFs are not build dependencies and are not redistributed in this folder.
+Not implemented or claimed:
+
+- Retry, ACK/NAK, replay. Without retry, the UCIe specification does not permit
+  non-raw operation above 8 GT/s; this model has no physical line rate.
+- **68B / Format 2 fallback.** A CXL peer that supports only 68B flits would
+  resolve to Format 2, which is not implemented. The test plan treats required
+  fallbacks as an acceptance gate, so this blocks any full-interoperability
+  claim; CAP-16 records it as blocked.
+- Formats 1, 3, 5, 6; raw and streaming modes; PCIe; Stack 1; multi-protocol;
+  retimers; L0p; CXL.cache coherence.
+- CXL transactions, credits, enumeration, and a memory backend. BFMs supply
+  fixture flits and drive handshakes only.
+- Abstract RDI coupling between PHYs instead of PHY sideband messages; serial
+  sideband and lane training; electrical behavior; CDC and clock gating.
+- Retimer capability is rejected rather than supported.
+
+Passing these suites establishes the documented digital subset, not CXL or UCIe
+conformance.
+
+References: the repository's UCIe 1.0 specification (Sections 3.1–3.2, 3.6, 8.1,
+8.2, 10.1–10.2) and the [public CXL 3.0 specification](https://computeexpresslink.org/wp-content/uploads/2024/02/CXL-3.0-Specification.pdf)
+(Section 5, ARB/MUX and ALMPs; Section 4, flit formats; Appendix C). The PDFs
+are not build dependencies and are not redistributed here.

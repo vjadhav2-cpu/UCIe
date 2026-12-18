@@ -1,297 +1,238 @@
 # Implemented CXL flit link: module block diagrams
 
-These diagrams describe the RTL in this folder. A is endpoint 0 (DP/host), and B
-is endpoint 1 (UP/device). Each endpoint can send and receive at the same time.
-The protocol sources and checkers are simulation code in `tb_cxl_link.sv`;
-they supply CXL flits rather than implementing a complete CXL device.
+These diagrams describe the RTL in this folder. A is endpoint 0 (Downstream
+Port, DP), and B is endpoint 1 (Upstream Port, UP). Each endpoint has two FDI
+protocol interfaces of one CXL stack (Stack 0): protocol index 0 is CXL.io and
+index 1 is CXL.cachemem. The protocol layers are testbench bus functional
+models (`tb/link_harness.svh`); they supply CXL flits and drive the FDI state
+handshakes but are not a CXL device.
 
-In the diagrams, `u_name` is an RTL instance name and the name below it is its
-module type. `A.u_name` means `gen_endpoint[0].u_name`; `B.u_name` means
+`u_name` is an RTL instance name; the name below it is its module type.
+`A.u_name` means `gen_endpoint[0].u_name` and `B.u_name` means
 `gen_endpoint[1].u_name`, both inside `ucie_cxl_flit_link_top`.
 
 ## 1. Two chiplets and the channels between them
 
 ```text
-                 ucie_cxl_flit_link_top
+                       ucie_cxl_flit_link_top
 
-       CHIPLET A / endpoint 0                  CHIPLET B / endpoint 1
-     +-------------------------+             +-------------------------+
-     | CXL source and checker  |             | CXL source and checker  |
-     |     (testbench)         |             |     (testbench)         |
-     +-------------------------+             +-------------------------+
-             | TX     ^ RX                           | TX     ^ RX
-             v        |          FDI                 v        |
-     +-------------------------+             +-------------------------+
-     |      UCIe Adapter A     |             |      UCIe Adapter B     |
-     |                         |             |                         |
-     | A.u_data                |             | B.u_data                |
-     | ucie_adapter_datapath   |             | ucie_adapter_datapath   |
-     |  - TX FIFO: u_tx        |             |  - TX FIFO: u_tx        |
-     |  - RX FIFO: u_rx        |             |  - RX FIFO: u_rx        |
-     |  - codec: u_codec       |             |  - codec: u_codec       |
-     |                         |             |                         |
-     | A.u_ctrl                |<--sideband->| B.u_ctrl                |
-     | ucie_adapter_ctrl       |   see #3    | ucie_adapter_ctrl       |
-     +-------------------------+             +-------------------------+
-             | TX     ^ RX                           | TX     ^ RX
-             v        |          RDI                 v        |
-     +-------------------------+             +-------------------------+
-     | A.u_phy                 |             | B.u_phy                 |
-     | ucie_phy_model          |             | ucie_phy_model          |
-     |        TX / RX          |             |        TX / RX          |
-     +-------------------------+             +-------------------------+
+        CHIPLET A / endpoint 0 (DP)             CHIPLET B / endpoint 1 (UP)
+   +------------------+------------------+  +------------------+------------------+
+   | CXL.io BFM       | CXL.cachemem BFM |  | CXL.io BFM       | CXL.cachemem BFM |
+   +--------+---------+--------+---------+  +--------+---------+--------+---------+
+            | FDI [0]          | FDI [1]             | FDI [0]          | FDI [1]
+            v                  v                     v                  v
+   +-------------------------------------+  +-------------------------------------+
+   | A.u_arbmux  ucie_arbmux             |  | B.u_arbmux  ucie_arbmux             |
+   |   two vLSMs, ALMP engine, FDI state |  |   two vLSMs, ALMP engine, FDI state |
+   | A.u_data    ucie_adapter_datapath   |  | B.u_data    ucie_adapter_datapath   |
+   |   per-protocol queues, arbiter,     |  |   per-protocol queues, arbiter,     |
+   |   codec, RX demultiplexer           |  |   codec, RX demultiplexer           |
+   | A.u_ctrl    ucie_adapter_ctrl       |<-sideband->| B.u_ctrl                  |
+   |   capability exchange, Adapter LSM  |  see #4  |   ucie_adapter_ctrl          |
+   +------------------+------------------+  +------------------+------------------+
+                      | RDI                                    | RDI
+   +------------------v------------------+  +------------------v------------------+
+   | A.u_phy  ucie_phy_model             |<=link/peer=>| B.u_phy  ucie_phy_model    |
+   +-------------------------------------+  +-------------------------------------+
 
-     A.u_phy.TX ----> [ A.u_mainband ] --------------------> B.u_phy.RX
-                        ucie_mainband_channel
-                        512-bit data + valid, 2 clocks
-
-     A.u_phy.RX <-------------------- [ B.u_mainband ] <---- B.u_phy.TX
-                                       ucie_mainband_channel
-                                       512-bit data + valid, 2 clocks
+     A.u_phy TX --> [A.u_mainband: 512-bit data+valid, 2 clocks] --> B.u_phy RX
+     A.u_phy RX <-- [B.u_mainband: 512-bit data+valid, 2 clocks] <-- B.u_phy TX
 ```
 
-“UCIe Adapter” groups `u_data` and `u_ctrl`; it is not an additional wrapper
-module. Each `u_phy` is one instance with both TX and RX ports. The channel
-connections drawn below the boxes connect those same PHY instances.
+The “UCIe Adapter” is `u_arbmux`, `u_data`, and `u_ctrl` together; there is no
+wrapper module. `u_arbmux` is the CXL ARB/MUX and is the Protocol Layer of the
+Adapter LSM in `u_ctrl`. The two PHY models exchange an abstract `link_o/peer_i`
+bundle that stands in for the PHY-originated RDI link-management handshakes
+(state coupling, stall/drain, PM agreement, peer loss). All clocked modules
+share `clk` and active-low `rst_n`.
 
-FDI is the protocol-to-adapter interface. RDI is the adapter-to-PHY interface.
-Mainband carries formatted CXL flits; sideband carries startup and link-management
-messages. Sideband transport is instantiated separately from `u_phy` in this RTL.
-All clocked modules share `clk` and active-low `rst_n`.
+Mainband carries CXL.io flits, CXL.cachemem flits, and ARB/MUX Link Management
+Packets (ALMPs), all in UCIe Format 4. Sideband carries capability exchange,
+`LinkMgmt.Adapter0.*` state messages, and `LinkMgmt.RDI.*.LinkError`.
 
-## 2. Inside one UCIe adapter: every data-path block
-
-This structure exists in both A and B. Follow TX downward and RX upward.
-Assembly registers and beat selectors are logic inside `u_data`, not separate
-module instances. The codec's TX and RX functions are shown separately below,
-but they belong to the same `u_codec` instance.
+## 2. Inside one adapter: data path
 
 ```text
-                          CXL protocol testbench
-                        TX |                 ^ RX
-                           | 512 bits/beat   |
-                      FDI  v                 |  FDI
-  +-----------------------------------------------------------------------+
-  | UCIe Adapter                                                          |
-  |                                                                       |
-  |  u_data : ucie_adapter_datapath                                        |
-  |  +-----------------------------+   +-----------------------------+    |
-  |  | Assemble 4 accepted beats   |   | Select 4 output beats       |    |
-  |  | tx_partial / tx_collect     |   | rx_head / rx_emit           |    |
-  |  | 512 bits x 4 -> 2048 bits   |   | 2048 bits -> 512 bits x 4   |    |
-  |  +--------------+--------------+   +--------------+--------------+    |
-  |                 |                                 ^                   |
-  |                 v                                 |                   |
-  |  +-----------------------------+   +-----------------------------+    |
-  |  | u_codec: TX function        |   | u_rx : ucie_sync_fifo       |    |
-  |  | ucie_flit_codec             |   | RX FIFO                     |    |
-  |  | Format header + reserved    |   | 4 entries x 2048 bits       |    |
-  |  | bytes; insert CRC0 / CRC1   |   | Checked protocol-view flits |    |
-  |  +--------------+--------------+   +--------------+--------------+    |
-  |                 |                                 ^                   |
-  |                 v                                 | good data flit    |
-  |  +-----------------------------+   +-----------------------------+    |
-  |  | u_tx : ucie_sync_fifo       |   | u_codec: RX function        |    |
-  |  | TX FIFO                     |   | ucie_flit_codec             |    |
-  |  | 4 entries x 2048 bits       |   | Check CRC0/CRC1 and header; |    |
-  |  | Complete formatted flits    |   | restore protocol view      |    |
-  |  +--------------+--------------+   +--------------+--------------+    |
-  |                 |                                 ^                   |
-  |                 v                                 |                   |
-  |  +-----------------------------+   +-----------------------------+    |
-  |  | Select 4 accepted TX beats  |   | Assemble 4 valid RX beats   |    |
-  |  | tx_head / tx_emit           |   | rx_partial / rx_collect     |    |
-  |  | 2048 bits -> 512 bits x 4   |   | 512 bits x 4 -> 2048 bits   |    |
-  |  +--------------+--------------+   +--------------+--------------+    |
-  |                 |                                 ^                   |
-  |                 |         RDI mainband            |                   |
-  |                                                                       |
-  |  u_ctrl : ucie_adapter_ctrl                                            |
-  |    active_o ------> u_data.active_i                                    |
-  |    datapath_fault_i <------ u_data.fault_o                             |
-  |    FDI state / receiver activation <----> protocol testbench            |
-  |    RDI state request / status      <----> u_phy                         |
-  |    Sideband messages               <----> transports (diagram #3)      |
-  +-----------------------------------------------------------------------+
-                    |                                 ^
-                    v                                 |
-             +------------------------------------------------+
-             | u_phy : ucie_phy_model                          |
-             |      TX                                RX      |
-             +------------------------------------------------+
-                    |                                 ^
-                    v                                 |
-           Local u_mainband                  Peer u_mainband
-                    |                                 ^
-                    v                                 |
-               To peer PHY                       From peer PHY
+        CXL.io BFM (FDI [0])                 CXL.cachemem BFM (FDI [1])
+      TX |              ^ RX                TX |              ^ RX
+         v              |                      v              |
+  +------------------------------------------------------------------------+
+  | u_data : ucie_adapter_datapath                                         |
+  |                                                                        |
+  |  gen_tx[0]                          gen_tx[1]                          |
+  |  +----------------------+           +----------------------+           |
+  |  | assemble 4 beats     |           | assemble 4 beats     |           |
+  |  | PID must be 01 (io)  |           | PID must be 10 (cm)  |           |
+  |  +----------+-----------+           +----------+-----------+           |
+  |             v                                  v                       |
+  |  +----------------------+           +----------------------+           |
+  |  | u_txq ucie_sync_fifo |           | u_txq ucie_sync_fifo |           |
+  |  | 4 x 2048-bit protocol|           | 4 x 2048-bit protocol|           |
+  |  | flits (unformatted)  |           | flits (unformatted)  |           |
+  |  +----------+-----------+           +----------+-----------+           |
+  |             |      ALMP bytes from u_arbmux    |                       |
+  |             v              v                   v                       |
+  |  +------------------------------------------------------------+       |
+  |  | arbiter: ALMP first, then weighted round robin io/cachemem  |       |
+  |  | owner locked from first presented beat to fourth accepted   |       |
+  |  +------------------------------+-----------------------------+       |
+  |                                 v                                      |
+  |  +------------------------------------------------------------+       |
+  |  | u_codec : ucie_flit_codec (TX half)                         |       |
+  |  | tx_base(): PID, Stack 0, reserved bits/bytes; CRC0 + CRC1   |       |
+  |  +------------------------------+-----------------------------+       |
+  |                                 v  RDI TX: 4 x 512-bit beats           |
+  |                                                                        |
+  |                                 ^  RDI RX: 4 x 512-bit beats           |
+  |  +------------------------------+-----------------------------+       |
+  |  | assemble 4 beats; u_codec RX half: CRC0/CRC1, Stack bit, PID |       |
+  |  +----+-------------+--------------+---------------+-----------+       |
+  |       | PID 01      | PID 10       | PID 11        | PID 00            |
+  |       v             v              v               v                   |
+  |  +-----------+ +-----------+  ALMP bytes 2..5   NOP: counted,          |
+  |  | gen_rx[0] | | gen_rx[1] |  to u_arbmux       filtered               |
+  |  | u_rxq     | | u_rxq     |                                           |
+  |  | 4 x 2048  | | 4 x 2048  |                                           |
+  |  +-----+-----+ +-----+-----+                                           |
+  +--------|-------------|-------------------------------------------------+
+           v             v
+      FDI [0] RX     FDI [1] RX      (data/valid only; no receive ready)
 ```
 
-The four-entry FIFO depths are defaults, selected by `FIFO_DEPTH`. Each entry
-holds one whole 256-byte flit, so each TX or RX FIFO holds 1 KiB by default.
-Partial-flit assembly registers provide additional storage before the FIFOs.
+TX queues hold complete protocol flits; formatting and CRC insertion happen at
+the serializer from the queue head (or from the pending ALMP bytes), so the
+same codec instance serves all three sources. The arbiter grants only at flit
+boundaries, and an owner, once presented on RDI, stays fixed until all four
+beats are accepted. RX checks the whole candidate before routing it; a bad CRC,
+Stack 1 header, flit for a closed vLSM, or a full RX queue raises `fault_o` and
+nothing is delivered.
 
-The shared codec contains all four CRC modules shown here:
+The codec instance contains four CRC generators:
 
 ```text
-  u_data.u_codec : ucie_flit_codec (one instance per endpoint)
-  +------------------------------------------------------------------+
-  | TX candidate --> formatting --> u_tx0 : ucie_crc_gen --> CRC0      |
-  |                            +--> u_tx1 : ucie_crc_gen --> CRC1      |
-  |                     Insert both CRCs --> formatted --> u_tx FIFO  |
-  |                                                                  |
-  | RX candidate ----------------> u_rx0 : ucie_crc_gen --> compare 0  |
-  |              +---------------> u_rx1 : ucie_crc_gen --> compare 1  |
-  |              +---------------> header / NOP check                 |
-  |                     Checks pass --> canonical --> u_rx FIFO       |
-  +------------------------------------------------------------------+
+  u_data.u_codec : ucie_flit_codec
+  +-----------------------------------------------------------------+
+  | owner flit --> tx_base(pid) --+--> u_tx0 : ucie_crc_gen --> CRC0 |
+  |                               +--> u_tx1 : ucie_crc_gen --> CRC1 |
+  | RX candidate ---------------+--> u_rx0 : ucie_crc_gen --> cmp 0  |
+  |                             +--> u_rx1 : ucie_crc_gen --> cmp 1  |
+  |                             +--> PID / Stack check, protocol view|
+  +-----------------------------------------------------------------+
 ```
 
-CRC0 covers the first 128 bytes. CRC1 covers bytes 128–241 with zero padding
-for the CRC generator. A good adapter NOP is counted and filtered. A bad CRC
-or unsupported header raises `fault_o` and does not enter the RX FIFO.
-
-## 3. Sideband: both directions and both FIFOs
-
-Sideband packets are 128 bits: 64 bits of header and 64 bits of data. Each
-direction has its own `ucie_sideband_transport` and its own queue.
+## 3. Inside one adapter: control
 
 ```text
-              A -> B                                  B -> A
-
-          A.u_ctrl                                B.u_ctrl
-          |      ^                                |      ^
-   packet |      | ready /                 packet |      | ready /
-  + valid |      | credit_return           + valid |      | credit_return
-          v      |                                v      |
- +-----------------------------------+   +-----------------------------------+
- | A.u_sideband                      |   | B.u_sideband                      |
- | ucie_sideband_transport           |   | ucie_sideband_transport           |
- |                                   |   |                                   |
- | +-------------------------------+ |   | +-------------------------------+ |
- | | u_queue : ucie_sync_fifo       | |   | | u_queue : ucie_sync_fifo       | |
- | | 2 entries x 128 bits          | |   | | 2 entries x 128 bits          | |
- | +---------------+---------------+ |   | +---------------+---------------+ |
- |                 |                 |   |                 |                 |
- |                 v                 |   |                 v                 |
- |         +---------------+         |   |         +---------------+         |
- |         | stage0        |         |   |         | stage0        |         |
- |         +-------+-------+         |   |         +-------+-------+         |
- |                 |                 |   |                 |                 |
- |                 v                 |   |                 v                 |
- |         +---------------+         |   |         +---------------+         |
- |         | stage1        |         |   |         | stage1        |         |
- |         +-------+-------+         |   |         +-------+-------+         |
- +-----------------|-----------------+   +-----------------|-----------------+
-                   | packet + valid                        | packet + valid
-                   v                                       v
-               B.u_ctrl                                A.u_ctrl
+   lp_state_req, lp_rx_active_sts, lp_stallack, lp_wake_req, lp_clk_ack,
+   lp_linkerror (per protocol)                       |
+                                                     v
+  +-------------------------------------------------------------------+
+  | u_arbmux : ucie_arbmux                                            |
+  |  vLSM[io], vLSM[cm]: Reset, Active, Active.PMNAK, L1, L2, Retrain,|
+  |                      LinkReset, Disabled, LinkError               |
+  |  ALMP TX selection (status before request, io before cachemem)    |
+  |  ALMP RX checks; PM entry (UP initiates, DP accepts or PMNAK)     |
+  |  pl_state_sts, pl_rx_active_req, pl_stallreq, pl_wake_ack,        |
+  |  pl_clk_req, pl_inband_pres/pl_protocol_vld (per protocol)        |
+  +----+-----------------------------+--------------------------+-----+
+       | upper_req, fault            | tx_open / tx_eligible /  | ALMP
+       v                             | rx_open / discard        | valid/bytes
+  +---------------------------+      v                          v
+  | u_ctrl : ucie_adapter_ctrl|   u_data (section 2)        u_data
+  |  capability exchange      |
+  |  Adapter LSM via sideband |---- mb_tx_open, mb_rx_open, tx_block, abort --> u_data
+  |  RDI request / LinkError  |---- rdi_state_req, rdi_linkerror --> u_phy
+  |  timers, first error      |<--- rdi_state_sts ------------------ u_phy
+  +-------------+-------------+
+                | sideband packets (section 4)
 ```
 
-After the queue is consumed, two pipeline stages carry the packet to the peer.
-`allow_i` can pause local queue consumption. `ready_o` reports queue acceptance
-capacity, and `credit_return_o` returns a local slot when the packet leaves that
-queue. This credit return is not a remote acknowledgment or a CXL data credit.
-Drop and XOR controls allow the testbench to inject transport faults.
+Propagation is top-down for destructive states (Adapter LinkError, Disabled,
+LinkReset force both vLSMs) and bottom-up for requests (the ARB/MUX resolves
+the vLSM requests into one Adapter request: Disabled > LinkReset > exit >
+PM when every enabled vLSM is in PM > Active).
 
-The controllers exchange capabilities, negotiate the supported format, enter
-Active, and coordinate LinkError. Their `active_o` signals enable the data paths.
-An RX CRC fault reaches the controller through `fault_o`; the controller latches
-the error, stops normal traffic, and notifies the peer through sideband. There is
-no retry/replay buffer in this implementation.
-
-## 4. Follow one CXL flit from A to B
-
-1. The A testbench source supplies four 512-bit FDI beats. A beat transfers at a
-   rising clock edge when `fdi_lp_valid_i && fdi_lp_irdy_i && fdi_pl_trdy_o`.
-2. A's `u_data` assembles those beats into a 2048-bit (256-byte) candidate.
-   `u_codec` formats the adapter-owned fields and inserts two CRCs. The complete
-   formatted flit enters **A's TX FIFO** (`A.u_data.u_tx`).
-3. A's `tx_emit` logic selects four 512-bit beats from the FIFO head. Each RDI TX
-   beat transfers when `rdi_lp_valid_o && rdi_lp_irdy_o && rdi_pl_trdy_i`.
-   The FIFO entry is popped only after the fourth accepted beat.
-4. `A.u_phy` passes accepted beats into `A.u_mainband`. The channel delays each
-   data/valid pair by two clocks and delivers it to `B.u_phy`.
-5. `B.u_phy` supplies RDI RX data/valid to B's `u_data`. B assembles four valid
-   beats; its `u_codec` checks the whole flit before allowing a push into
-   **B's RX FIFO** (`B.u_data.u_rx`).
-6. B's `rx_emit` logic sends four 512-bit FDI RX beats to the B checker. It pops
-   the FIFO entry after the fourth beat. The checker compares the received
-   protocol view with the expected flit.
-
-The reverse transfer uses **B's TX FIFO → B.u_mainband → A's RX FIFO**.
-Both directions operate independently. The receiving FDI and RDI interfaces
-have data and valid only: there is no RX-ready signal or backpressure connection
-across the channel. The protocol testbench consumes every valid RX beat. An RX
-FIFO overflow is an error, not a request for the peer to pause.
+## 4. Sideband: both directions
 
 ```text
-  A protocol --data/valid/irdy--> A adapter --data/valid/irdy--> A PHY
-             <--trdy----------           <--trdy------------
-
-  A PHY --data/valid--> A channel --data/valid--> B PHY
-        -- no reverse ready signal across the channel --
-
-  B PHY --data/valid--> B adapter --data/valid--> B protocol checker
-                      (RX has no ready)
+           A -> B                                    B -> A
+       A.u_ctrl                                  B.u_ctrl
+   packet+valid | ^ ready / credit_return    packet+valid | ^ ready / credit_return
+                v |                                       v |
+   +---------------------------------+     +---------------------------------+
+   | A.u_sideband                    |     | B.u_sideband                    |
+   | ucie_sideband_transport         |     | ucie_sideband_transport         |
+   |  u_queue: ucie_sync_fifo 2x128  |     |  u_queue: ucie_sync_fifo 2x128  |
+   |  stage0 -> stage1 (2 clocks)    |     |  stage0 -> stage1 (2 clocks)    |
+   +----------------+----------------+     +----------------+----------------+
+                    v packet + valid                        v packet + valid
+                B.u_ctrl                                A.u_ctrl
 ```
 
-These serializers select 512-bit words; they do not model electrical lane
-serialization. The PHY model provides readiness/state and TX acceptance gating.
-`u_mainband` provides the fixed channel delay. Neither contains a FIFO instance.
+`allow_i` pauses local queue consumption, `drop_i` discards consumed packets,
+and `xor_mask_i` corrupts them. `credit_return_o` returns a local slot when the
+packet leaves the queue; it is not a remote acknowledgment. A test injector
+(`sb_inject_*`) can deliver a packet directly to either controller.
 
-## 5. Complete RTL instance hierarchy
+## 5. Follow one CXL.io flit from A to B
+
+1. The A CXL.io BFM supplies four 512-bit beats on FDI [0]; a beat transfers when
+   `valid && irdy && trdy`. `trdy` for a new flit needs the io vLSM Active, no PM
+   stall, no destructive request in progress, and queue space.
+2. `A.u_data.gen_tx[0]` assembles the flit, checks PID `01b`, and pushes it into
+   its TX queue.
+3. When the RDI is Active, the mainband is open, and no ALMP is pending, the
+   arbiter grants CXL.io (by weighted round robin if cachemem is also eligible).
+   The codec formats the head flit and four beats leave on RDI; the queue entry is
+   popped after the fourth accepted beat.
+4. `A.u_mainband` delays each beat by two clocks into `B.u_phy`.
+5. B assembles four beats, checks CRC0/CRC1 and the header, sees PID `01b`, and
+   pushes the protocol view into the CXL.io RX queue if that vLSM's receiver is
+   open.
+6. B's FDI [0] presents four beats to the CXL.io BFM.
+
+An ALMP follows steps 3–5 with PID `11b`; at B its bytes 2..5 go to
+`B.u_arbmux` instead of an RX queue.
+
+## 6. Complete RTL instance hierarchy
 
 ```text
 ucie_cxl_flit_link_top
 |
-+-- gen_endpoint[0]  (A)
-|   +-- u_ctrl       : ucie_adapter_ctrl
-|   +-- u_data       : ucie_adapter_datapath
-|   |   +-- u_codec  : ucie_flit_codec
-|   |   |   +-- u_tx0 : ucie_crc_gen
-|   |   |   +-- u_tx1 : ucie_crc_gen
-|   |   |   +-- u_rx0 : ucie_crc_gen
-|   |   |   +-- u_rx1 : ucie_crc_gen
-|   |   +-- u_tx     : ucie_sync_fifo  (TX, 2048 bits x 4)
-|   |   +-- u_rx     : ucie_sync_fifo  (RX, 2048 bits x 4)
-|   +-- u_phy        : ucie_phy_model
-|   +-- u_mainband   : ucie_mainband_channel  (A -> B)
-|   +-- u_sideband   : ucie_sideband_transport (A -> B)
-|       +-- u_queue  : ucie_sync_fifo  (sideband, 128 bits x 2)
-|
-+-- gen_endpoint[1]  (B)
++-- gen_endpoint[0]  (A, DP)          gen_endpoint[1]  (B, UP): identical
     +-- u_ctrl       : ucie_adapter_ctrl
+    +-- u_arbmux     : ucie_arbmux
     +-- u_data       : ucie_adapter_datapath
+    |   +-- gen_tx[0].u_txq : ucie_sync_fifo  (CXL.io TX, 2048 bits x 4)
+    |   +-- gen_tx[1].u_txq : ucie_sync_fifo  (cachemem TX, 2048 bits x 4)
     |   +-- u_codec  : ucie_flit_codec
-    |   |   +-- u_tx0 : ucie_crc_gen
-    |   |   +-- u_tx1 : ucie_crc_gen
-    |   |   +-- u_rx0 : ucie_crc_gen
-    |   |   +-- u_rx1 : ucie_crc_gen
-    |   +-- u_tx     : ucie_sync_fifo  (TX, 2048 bits x 4)
-    |   +-- u_rx     : ucie_sync_fifo  (RX, 2048 bits x 4)
+    |   |   +-- u_tx0, u_tx1, u_rx0, u_rx1 : ucie_crc_gen
+    |   +-- gen_rx[0].u_rxq : ucie_sync_fifo  (CXL.io RX, 2048 bits x 4)
+    |   +-- gen_rx[1].u_rxq : ucie_sync_fifo  (cachemem RX, 2048 bits x 4)
     +-- u_phy        : ucie_phy_model
-    +-- u_mainband   : ucie_mainband_channel  (B -> A)
-    +-- u_sideband   : ucie_sideband_transport (B -> A)
+    +-- u_mainband   : ucie_mainband_channel   (this endpoint -> peer)
+    +-- u_sideband   : ucie_sideband_transport (this endpoint -> peer)
         +-- u_queue  : ucie_sync_fifo  (sideband, 128 bits x 2)
 ```
 
-In total there are **six FIFO instances**: two TX, two RX, and two sideband.
-There are two codec instances containing eight CRC-generator instances.
-`ucie_flit_pkg.sv` supplies shared types, constants, and functions; it is a package,
-not an instantiated block. `tb_cxl_link.sv` instantiates the top as `dut` and adds
-sources/checkers. `tb_codec.sv` and `tb_sideband.sv` are separate unit testbenches.
+In total there are **ten FIFO instances** (four TX, four RX, two sideband) and
+two codec instances containing eight CRC generators. `ucie_flit_pkg.sv` is a
+package of shared types and functions. The link-level testbenches
+(`tb_capability`, `tb_state`, `tb_arbmux`, `tb_almp`, `tb_cxl_link`) include
+`tb/link_harness.svh`, which instantiates the top as `dut`.
 
 ## RTL navigation
 
 | Block | Source |
 | --- | --- |
 | Top and endpoint wiring | [ucie_cxl_flit_link_top.sv](rtl/ucie_cxl_flit_link_top.sv) |
-| Assembly, beat selection, TX/RX FIFO instances | [ucie_adapter_datapath.sv](rtl/ucie_adapter_datapath.sv) |
+| Queues, arbiter, serializer, RX demultiplexer | [ucie_adapter_datapath.sv](rtl/ucie_adapter_datapath.sv) |
+| vLSMs, ALMPs, FDI handshakes | [ucie_arbmux.sv](rtl/ucie_arbmux.sv) |
+| Capability exchange, Adapter LSM, errors | [ucie_adapter_ctrl.sv](rtl/ucie_adapter_ctrl.sv) |
 | Formatting and CRC checks | [ucie_flit_codec.sv](rtl/ucie_flit_codec.sv) |
 | CRC calculation | [ucie_crc_gen.sv](rtl/ucie_crc_gen.sv) |
-| FIFO implementation, reused for all six queues | [ucie_sync_fifo.v](rtl/ucie_sync_fifo.v) |
-| Startup, state, and error control | [ucie_adapter_ctrl.sv](rtl/ucie_adapter_ctrl.sv) |
+| FIFO implementation, reused for all ten queues | [ucie_sync_fifo.v](rtl/ucie_sync_fifo.v) |
 | PHY model | [ucie_phy_model.sv](rtl/ucie_phy_model.sv) |
 | Mainband pipeline | [ucie_mainband_channel.sv](rtl/ucie_mainband_channel.sv) |
 | Sideband queue and pipeline | [ucie_sideband_transport.sv](rtl/ucie_sideband_transport.sv) |

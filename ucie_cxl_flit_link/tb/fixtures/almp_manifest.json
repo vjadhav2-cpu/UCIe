@@ -1,0 +1,142 @@
+[
+  {
+    "request": 1,
+    "state": "active",
+    "encoding": 1,
+    "target": "io",
+    "bytes2_5": "00088101"
+  },
+  {
+    "request": 1,
+    "state": "dapm",
+    "encoding": 3,
+    "target": "io",
+    "bytes2_5": "00088301"
+  },
+  {
+    "request": 1,
+    "state": "l1.0",
+    "encoding": 4,
+    "target": "io",
+    "bytes2_5": "00088401"
+  },
+  {
+    "request": 1,
+    "state": "l2",
+    "encoding": 8,
+    "target": "io",
+    "bytes2_5": "00088801"
+  },
+  {
+    "request": 0,
+    "state": "reset",
+    "encoding": 0,
+    "target": "io",
+    "bytes2_5": "00080001"
+  },
+  {
+    "request": 0,
+    "state": "active",
+    "encoding": 1,
+    "target": "io",
+    "bytes2_5": "00080101"
+  },
+  {
+    "request": 0,
+    "state": "pmnak",
+    "encoding": 2,
+    "target": "io",
+    "bytes2_5": "00080201"
+  },
+  {
+    "request": 0,
+    "state": "l1.0",
+    "encoding": 4,
+    "target": "io",
+    "bytes2_5": "00080401"
+  },
+  {
+    "request": 0,
+    "state": "l2",
+    "encoding": 8,
+    "target": "io",
+    "bytes2_5": "00080801"
+  },
+  {
+    "request": 0,
+    "state": "retrain",
+    "encoding": 11,
+    "target": "io",
+    "bytes2_5": "00080b01"
+  },
+  {
+    "request": 1,
+    "state": "active",
+    "encoding": 1,
+    "target": "cachemem",
+    "bytes2_5": "00088102"
+  },
+  {
+    "request": 1,
+    "state": "dapm",
+    "encoding": 3,
+    "target": "cachemem",
+    "bytes2_5": "00088302"
+  },
+  {
+    "request": 1,
+    "state": "l1.0",
+    "encoding": 4,
+    "target": "cachemem",
+    "bytes2_5": "00088402"
+  },
+  {
+    "request": 1,
+    "state": "l2",
+    "encoding": 8,
+    "target": "cachemem",
+    "bytes2_5": "00088802"
+  },
+  {
+    "request": 0,
+    "state": "reset",
+    "encoding": 0,
+    "target": "cachemem",
+    "bytes2_5": "00080002"
+  },
+  {
+    "request": 0,
+    "state": "active",
+    "encoding": 1,
+    "target": "cachemem",
+    "bytes2_5": "00080102"
+  },
+  {
+    "request": 0,
+    "state": "pmnak",
+    "encoding": 2,
+    "target": "cachemem",
+    "bytes2_5": "00080202"
+  },
+  {
+    "request": 0,
+    "state": "l1.0",
+    "encoding": 4,
+    "target": "cachemem",
+    "bytes2_5": "00080402"
+  },
+  {
+    "request": 0,
+    "state": "l2",
+    "encoding": 8,
+    "target": "cachemem",
+    "bytes2_5": "00080802"
+  },
+  {
+    "request": 0,
+    "state": "retrain",
+    "encoding": 11,
+    "target": "cachemem",
+    "bytes2_5": "00080b02"
+  }
+]

@@ -1,0 +1,606 @@
+// Shared two-endpoint harness, included inside each link-level testbench
+// module. Endpoint 0 = A (DP), 1 = B (UP); protocol 0 = CXL.io, 1 = CXL.cachemem.
+//
+// The includer may define before inclusion:
+//   `define H_TIMEOUT <cycles>   capability/Active-entry deadline (default 256)
+// Scoreboards never call DUT functions: expected wire and protocol images come
+// from reference_pkg; ALMPs on the wire are decoded independently.
+import ucie_flit_pkg::*;
+import reference_pkg::*;
+`ifndef H_TIMEOUT
+`define H_TIMEOUT 256
+`endif
+localparam int T_TIMEOUT=`H_TIMEOUT;
+localparam int T_VLSM_NAK=20, T_VLSM_PMTO=400, T_AD_NAK=20, T_HOLDOFF=16,
+               T_RETRY=40, T_READY=8, T_RETRAIN=16, T_LOSS=16, T_LERR=40;
+
+// Bounded wait: the watchdog bound comes from the reference timing contract.
+`define WAIT_UNTIL(cond,bound,msg) \
+    begin int _w; for (_w=0; _w<(bound) && !(cond); _w++) tick(); \
+        if (!(cond)) begin dump_trace(); debug_state(); end \
+        if (!(cond)) $fatal(1,"%s: bounded wait expired (%0d cycles): %s",case_name,(bound),msg); end
+
+logic clk=0;
+always #5 clk=~clk;
+logic rst_n=0;
+logic [1:0][1:0][511:0] fdi_lp_data_i='0,fdi_pl_data_o;
+logic [1:0][1:0] fdi_lp_valid_i='0,fdi_lp_irdy_i,fdi_pl_trdy_o,fdi_pl_valid_o;
+logic [1:0][1:0][3:0] fdi_lp_state_req_i='0,fdi_pl_state_sts_o;
+logic [1:0][1:0] fdi_lp_rx_active_sts_i='0,fdi_lp_stallack_i='0,fdi_lp_wake_req_i='0;
+logic [1:0][1:0] fdi_lp_clk_ack_i='0,fdi_lp_linkerror_i='0;
+logic [1:0][1:0] fdi_pl_inband_pres_o,fdi_pl_protocol_vld_o,fdi_pl_rx_active_req_o;
+logic [1:0][1:0] fdi_pl_stallreq_o,fdi_pl_wake_ack_o,fdi_pl_clk_req_o;
+logic [1:0][63:0] adapter_caps_i,cxl_caps_i;
+logic [1:0][1:0][3:0] arb_weight_i='0;
+logic [1:0] retrain_req_i=0,error_clear_i=0;
+logic [1:0] phy_enable_i=3,rdi_tx_allow_i=3,phy_retrain_i=0,sb_allow_i=3,sb_drop_i=0;
+logic [1:0][511:0] mainband_xor_i='0;
+logic [1:0] mb_inject_valid_i=0;
+logic [1:0][511:0] mb_inject_data_i='0;
+logic [1:0][127:0] sideband_xor_i='0,sb_inject_packet_i='0;
+logic [1:0] sb_inject_valid_i=0;
+logic [1:0][3:0] error_o,first_error_o,adapter_state_o,rdi_state_o;
+logic [1:0] negotiated_o,mainband_open_o;
+logic [1:0][63:0] fin_adapter_o,fin_cxl_o;
+logic [1:0][1:0] tx_full_o,rx_full_o;
+logic [1:0][1:0][31:0] tx_accept_count_o,tx_sent_count_o,rx_good_count_o;
+logic [1:0][1:0][31:0] delivered_count_o,tx_flush_count_o,rx_flush_count_o,tx_partial_count_o;
+logic [1:0][31:0] almp_tx_count_o,almp_rx_count_o,almp_discard_count_o,nop_count_o,rx_partial_count_o;
+logic [1:0][1:0][1:0] tx_collect_o;
+logic [1:0][1:0] rx_collect_o,sb_credits_o;
+logic [1:0][31:0] sb_tx_count_o,sb_rx_count_o;
+logic [1:0][511:0] wire_data_o;
+logic [1:0] wire_valid_o,sb_wire_valid_o;
+logic [1:0][127:0] sb_wire_packet_o;
+assign fdi_lp_irdy_i=fdi_lp_valid_i;
+
+ucie_cxl_flit_link_top #(.TIMEOUT_CYCLES(T_TIMEOUT),.VLSM_PMNAK_CYCLES(T_VLSM_NAK),
+    .VLSM_PM_TIMEOUT_CYCLES(T_VLSM_PMTO),.ADAPTER_PMNAK_CYCLES(T_AD_NAK),
+    .PM_HOLDOFF_CYCLES(T_HOLDOFF),.PM_RETRY_CYCLES(T_RETRY),.READY_CYCLES(T_READY),
+    .RETRAIN_CYCLES(T_RETRAIN),.LOSS_CYCLES(T_LOSS),.LINKERROR_CYCLES(T_LERR)) dut(.*);
+
+typedef logic [2047:0] fl_t;
+function automatic logic [1:0] pid_of(input int p);
+    return p==P_IO ? PID_IO : PID_CM;
+endfunction
+function automatic string sname(input logic [3:0] s);
+    case (s)
+        ST_RESET: return "Reset"; ST_ACTIVE: return "Active"; ST_PMNAK: return "Active.PMNAK";
+        ST_L1: return "L1"; ST_L2: return "L2"; ST_LINKRESET: return "LinkReset";
+        ST_LINKERROR: return "LinkError"; ST_RETRAIN: return "Retrain";
+        ST_DISABLED: return "Disabled"; default: return $sformatf("?%0h",s);
+    endcase
+endfunction
+function automatic bit gated_state(input logic [3:0] s);
+    return s inside {ST_RESET,ST_L1,ST_L2,ST_LINKRESET,ST_DISABLED};
+endfunction
+
+// ---------------- fixtures ----------------------------------------------------
+fl_t fix_cm_a[256],fix_cm_b[256],fix_io_a[256],fix_io_b[256];
+function automatic fl_t fixture(input int e,input int p,input int i);
+    i=i%256;
+    if (p==P_IO) return e==0 ? fix_io_a[i] : fix_io_b[i];
+    return e==0 ? fix_cm_a[i] : fix_cm_b[i];
+endfunction
+initial begin
+    $readmemh("tb/fixtures/a_fdi.hex",fix_cm_a);
+    $readmemh("tb/fixtures/b_fdi.hex",fix_cm_b);
+    $readmemh("tb/fixtures/io_a_fdi.hex",fix_io_a);
+    $readmemh("tb/fixtures/io_b_fdi.hex",fix_io_b);
+end
+
+// ---------------- protocol BFM controls ----------------------------------------
+logic [3:0] goal[2][2];             // desired FDI state per endpoint/protocol
+int clk_ack_delay[2][2],rx_sts_delay[2][2],wake_delay[2][2],stall_ack_delay[2][2];
+bit rx_hold[2][2],wake_hold[2][2],gap_random[2][2],bubble[2][2];
+fl_t src_q[2][2][$];
+fl_t cur_flit[2][2];
+bit have_cur[2][2];
+int beat[2][2],next_index[2][2];
+bit nop_done[2][2];
+int clk_cnt[2][2],rx_cnt[2][2],wake_cnt[2][2],stall_cnt[2][2];
+int pmnak_seen[2][2];
+logic [3:0] last_sts[2][2];
+logic [31:0] rng=1;
+function automatic logic [31:0] random_word();
+    rng^=rng<<13; rng^=rng>>17; rng^=rng<<5;
+    return rng;
+endfunction
+
+// ---------------- scoreboards --------------------------------------------------
+fl_t exp_rx[2][2][$],exp_wire[2][2][$];
+int acc[2][2],dlv[2][2],wire_done[2][2],aborted[2][2],uncertain[2][2],partials[2][2];
+int base_txf[2][2],base_rxf[2][2],base_rxg[2][2],base_wire[2][2];
+fl_t in_part[2][2],out_part[2][2],w_part[2];
+int in_idx[2][2],out_idx[2][2],w_idx[2];
+fl_t alteration[2],alt_next[2];
+bit alt_pending[2];
+bit fired[2][2];
+int cycle=0,cases=0;
+int beats_in[2][2],rx_beats[2],streak[2][2],max_streak[2][2];
+bit rdi_random[2];
+int stall_beat[2],stall_len[2],stall_left[2];
+bit stall_was[2];
+bit stall_done[2];
+bit saw_trdy;
+bit seen_a[2][16];                // Adapter states visited since clear_seen()
+task automatic clear_seen();
+    for (int e=0;e<2;e++) for (int s=0;s<16;s++) seen_a[e][s]=0;
+endtask                     // any FDI trdy/valid seen since last clear
+string case_name="reset";
+typedef struct {int cyc; bit req; logic [3:0] st; logic [3:0] tgt; logic [7:0] msg;} almp_ev_t;
+almp_ev_t almp_log[2][$];
+typedef struct {int cyc; logic [127:0] pkt;} sb_ev_t;
+sb_ev_t sb_log[2][$];
+sb_ev_t sb_txlog[2][$];          // packets accepted by each transport (before drop)
+int grant_log[2][$];             // per direction: 0 io, 1 cm, 2 ALMP, 3 NOP
+int grant_cyc[2][$];
+int nop_wire[2];
+// coverage: transitions per layer [from][to]
+int cov_v[16][16],cov_a[16][16],cov_r[16][16];
+bit prev_clk_ok[2][2],prev_rxreq[2][2];
+logic [3:0] prev_v[2][2],prev_a[2],prev_r[2],prev2_a[2],prev2_r[2];
+string trace[$];
+bit check_hierarchy=1;
+
+task automatic reset_scoreboards();
+    for (int e=0;e<2;e++) begin
+        for (int p=0;p<2;p++) begin
+            exp_rx[e][p].delete(); exp_wire[e][p].delete(); src_q[e][p].delete();
+            acc[e][p]=0; dlv[e][p]=0; wire_done[e][p]=0; aborted[e][p]=0;
+            uncertain[e][p]=0; partials[e][p]=0; in_idx[e][p]=0; out_idx[e][p]=0;
+            have_cur[e][p]=0; beat[e][p]=0; next_index[e][p]=0; pmnak_seen[e][p]=0;
+            base_txf[e][p]=0; base_rxf[e][p]=0; base_rxg[e][p]=0; base_wire[e][p]=0;
+        end
+        almp_log[e].delete(); sb_log[e].delete(); sb_txlog[e].delete(); grant_log[e].delete(); grant_cyc[e].delete();
+        w_idx[e]=0; nop_wire[e]=0; alteration[e]='0; alt_pending[e]=0; rx_beats[e]=0;
+        rdi_random[e]=0; stall_beat[e]=-1; stall_len[e]=0; stall_left[e]=0; stall_done[e]=0; stall_was[e]=0;
+        for (int p=0;p<2;p++) begin beats_in[e][p]=0; streak[e][p]=0; max_streak[e][p]=0; end
+    end
+    saw_trdy=0;
+    trace.delete(); clear_seen();
+endtask
+
+// ---------------- BFM (drives at the falling edge) -----------------------------
+always @(negedge clk) begin
+    cycle++;
+    for (int e=0;e<2;e++) begin
+        mainband_xor_i[e]=alteration[e][w_idx[e]*512+:512];
+        if (rst_n) begin
+            if (stall_left[e]>0) begin rdi_tx_allow_i[e]=0; stall_left[e]--; stall_was[e]=1; end
+            else if (stall_was[e]) begin rdi_tx_allow_i[e]=1; stall_was[e]=0; end
+            else if (stall_beat[e]>=0 && !stall_done[e] && dut.tx_valid[e] && w_idx[e]==stall_beat[e]) begin
+                stall_done[e]=1; stall_left[e]=stall_len[e]-1; rdi_tx_allow_i[e]=0;
+            end else if (rdi_random[e]) rdi_tx_allow_i[e]=(random_word()&3)!=0;
+            else if (stall_beat[e]>=0) rdi_tx_allow_i[e]=1;
+        end
+        for (int p=0;p<2;p++) begin
+            logic [3:0] st,want;
+            bit gated,offer;
+            st=fdi_pl_state_sts_o[e][p];
+            gated=gated_state(st);
+            if (!rst_n) begin
+                fdi_lp_valid_i[e][p]=0; fdi_lp_state_req_i[e][p]=ST_NOP;
+                fdi_lp_rx_active_sts_i[e][p]=0; fdi_lp_stallack_i[e][p]=0;
+                fdi_lp_wake_req_i[e][p]=0; fdi_lp_clk_ack_i[e][p]=0;
+                have_cur[e][p]=0; beat[e][p]=0; nop_done[e][p]=0;
+                clk_cnt[e][p]=0; rx_cnt[e][p]=0; wake_cnt[e][p]=0; stall_cnt[e][p]=0;
+                last_sts[e][p]=ST_RESET;
+                continue;
+            end
+            if (st!=last_sts[e][p]) begin
+                nop_done[e][p]=0;
+                if (st==ST_PMNAK) pmnak_seen[e][p]++;
+            end
+            last_sts[e][p]=st;
+            // ---- source -------------------------------------------------------
+            if (fired[e][p]) begin
+                beat[e][p]++;
+                if (beat[e][p]==4) begin beat[e][p]=0; have_cur[e][p]=0; end
+            end
+            if (st inside {ST_LINKRESET,ST_DISABLED,ST_LINKERROR} && have_cur[e][p]) begin
+                if (beat[e][p]!=0) partials[e][p]++;
+                have_cur[e][p]=0; beat[e][p]=0;   // the protocol layer drops unaccepted work
+            end
+            if (!have_cur[e][p] && src_q[e][p].size()>0 && !fdi_pl_stallreq_o[e][p] &&
+                !fdi_lp_stallack_i[e][p] && st==ST_ACTIVE) begin
+                offer=!gap_random[e][p] || (random_word()&3)!=0;
+                if (offer) begin cur_flit[e][p]=src_q[e][p].pop_front(); have_cur[e][p]=1; end
+            end
+            fdi_lp_valid_i[e][p]=have_cur[e][p] && !(bubble[e][p] && beat[e][p]!=0);
+            fdi_lp_data_i[e][p]=cur_flit[e][p][beat[e][p]*512+:512];
+            // ---- PM stall acknowledge at a flit boundary ------------------------
+            if (fdi_pl_stallreq_o[e][p] && !have_cur[e][p]) begin
+                if (stall_cnt[e][p]>=stall_ack_delay[e][p]) fdi_lp_stallack_i[e][p]=1;
+                else stall_cnt[e][p]++;
+            end else if (!fdi_pl_stallreq_o[e][p]) begin
+                fdi_lp_stallack_i[e][p]=0; stall_cnt[e][p]=0;
+            end
+            // ---- state request policy ----------------------------------------
+            want=ST_NOP;
+            case (goal[e][p])
+                ST_LINKRESET,ST_DISABLED: want=goal[e][p];
+                ST_NOP: want=ST_NOP;
+                default: begin
+                    if (st==ST_RESET) want=(fdi_pl_protocol_vld_o[e][p] && nop_done[e][p]) ? ST_ACTIVE : ST_NOP;
+                    else if (st inside {ST_LINKRESET,ST_DISABLED}) want=nop_done[e][p] ? ST_ACTIVE : ST_NOP;
+                    else if (st==ST_LINKERROR) want=ST_NOP;
+                    else if (st==ST_PMNAK) want=ST_ACTIVE;   // leave PMNAK; PM goal is retried
+                    else if ((goal[e][p]==ST_L1 || goal[e][p]==ST_L2) &&
+                                 (st==ST_ACTIVE || st==ST_L1 || st==ST_L2))
+                        // PM only while idle; new work aborts/exits the PM request.
+                        want=(have_cur[e][p] || src_q[e][p].size()>0) ? ST_ACTIVE : goal[e][p];
+                    else want=ST_ACTIVE;
+                end
+            endcase
+            fdi_lp_state_req_i[e][p]=want;
+            if (want==ST_NOP && fdi_pl_wake_ack_o[e][p] && fdi_lp_wake_req_i[e][p]) nop_done[e][p]=1;
+            // ---- wake request: needed to change requests in gated states ------
+            if (gated && goal[e][p]!=ST_NOP && !wake_hold[e][p] &&
+                !(goal[e][p]==st)) begin
+                if (wake_cnt[e][p]>=wake_delay[e][p]) fdi_lp_wake_req_i[e][p]=1;
+                else wake_cnt[e][p]++;
+            end else if (!gated) begin
+                fdi_lp_wake_req_i[e][p]=0; wake_cnt[e][p]=0;
+            end else if (goal[e][p]==st || goal[e][p]==ST_NOP) begin
+                fdi_lp_wake_req_i[e][p]=0; wake_cnt[e][p]=0;
+            end
+            // ---- clock request and receiver activation acknowledgements --------
+            if (fdi_pl_clk_req_o[e][p]!=fdi_lp_clk_ack_i[e][p]) begin
+                if (clk_cnt[e][p]>=clk_ack_delay[e][p]) begin
+                    fdi_lp_clk_ack_i[e][p]=fdi_pl_clk_req_o[e][p]; clk_cnt[e][p]=0;
+                end else clk_cnt[e][p]++;
+            end else clk_cnt[e][p]=0;
+            if (rx_hold[e][p]) fdi_lp_rx_active_sts_i[e][p]=0;
+            else if (fdi_pl_rx_active_req_o[e][p]!=fdi_lp_rx_active_sts_i[e][p]) begin
+                if (rx_cnt[e][p]>=rx_sts_delay[e][p]) begin
+                    fdi_lp_rx_active_sts_i[e][p]=fdi_pl_rx_active_req_o[e][p]; rx_cnt[e][p]=0;
+                end else rx_cnt[e][p]++;
+            end else rx_cnt[e][p]=0;
+        end
+    end
+end
+
+// ---------------- monitors (sample at the rising edge) -------------------------
+always @(posedge clk) begin
+    for (int e=0;e<2;e++) for (int p=0;p<2;p++)
+        fired[e][p]=rst_n && fdi_lp_valid_i[e][p] && fdi_lp_irdy_i[e][p] && fdi_pl_trdy_o[e][p];
+    if (!rst_n) begin
+        for (int e=0;e<2;e++) begin
+            for (int p=0;p<2;p++) begin
+                aborted[e][p]+=exp_rx[e][p].size();
+                exp_rx[e][p].delete(); exp_wire[e][p].delete();
+                in_idx[e][p]=0; out_idx[e][p]=0;
+                prev_v[e][p]=ST_RESET;
+            end
+            w_idx[e]=0; prev_a[e]=ST_RESET; prev_r[e]=ST_RESET; prev2_a[e]=ST_RESET; prev2_r[e]=ST_RESET;
+        end
+        assert(fdi_pl_trdy_o==0 && fdi_pl_valid_o==0 && wire_valid_o==0)
+            else $fatal(1,"%s: reset gating",case_name);
+    end else begin
+        for (int e=0;e<2;e++) begin
+            // ---- FDI transmit acceptance ----------------------------------------
+            for (int p=0;p<2;p++) begin
+                // The adapter dropped a partial assembly (abrupt abort): resync.
+                if (tx_collect_o[e][p]==0 && in_idx[e][p]!=0) begin
+                    in_idx[e][p]=0; partials[e][p]++;
+                end
+                if (fdi_pl_trdy_o[e][p] || fdi_pl_valid_o[e][p]) saw_trdy=1;
+                if (fdi_pl_valid_o[e][p]) begin
+                    streak[e][p]++;
+                    if (streak[e][p]>max_streak[e][p]) max_streak[e][p]=streak[e][p];
+                end else streak[e][p]=0;
+            end
+            if (dut.rx_valid[e]) rx_beats[e]++;
+            for (int p=0;p<2;p++) if (fired[e][p]) begin
+                beats_in[e][p]++;
+                in_part[e][p][in_idx[e][p]*512+:512]=fdi_lp_data_i[e][p];
+                if (in_idx[e][p]==3) begin
+                    acc[e][p]++;
+                    exp_rx[e][p].push_back(reference_protocol_pid(in_part[e][p],pid_of(p)));
+                    exp_wire[e][p].push_back(reference_format_pid(in_part[e][p],pid_of(p)));
+                end
+                in_idx[e][p]=(in_idx[e][p]+1)%4;
+            end
+            // ---- wire monitor for direction e (independent decode) -------------
+            if (wire_valid_o[e]) begin
+                fl_t full,orig,wanted;
+                logic [1:0] pid;
+                w_part[e][w_idx[e]*512+:512]=wire_data_o[e];
+                if (w_idx[e]==0) begin
+                    pid=wire_data_o[e][7:6]^alteration[e][7:6];
+                    if (check_hierarchy && pid inside {PID_IO,PID_CM})
+                        assert(fdi_pl_state_sts_o[e][pid==PID_IO ? 0 : 1]==ST_ACTIVE)
+                            else $fatal(1,"%s: user flit from %0d granted outside vLSM Active",case_name,e);
+                    if (check_hierarchy && pid==PID_ALMP)
+                        assert(mainband_open_o[e]) else $fatal(1,"%s: ALMP before mainband open",case_name);
+                end
+                if (w_idx[e]==3) begin
+                    full=w_part[e]; orig=full^alteration[e]; pid=orig[7:6];
+                    if (pid==PID_IO || pid==PID_CM) begin
+                        automatic int p=pid==PID_IO ? 0 : 1;
+                        assert(exp_wire[e][p].size()>0)
+                            else $fatal(1,"%s: unexpected %s wire flit from %0d",case_name,p!=0 ? "cachemem":"io",e);
+                        wanted=exp_wire[e][p].pop_front();
+                        assert(full===(wanted^alteration[e]))
+                            else $fatal(1,"%s: wire format mismatch dir %0d protocol %0d",case_name,e,p);
+                        wire_done[e][p]++;
+                        grant_log[e].push_back(p); grant_cyc[e].push_back(cycle);
+                    end else if (pid==PID_ALMP) begin
+                        almp_t a;
+                        almp_ev_t ev;
+                        a=ref_almp_decode(orig);
+                        assert(alteration[e]!=0 || orig===ref_almp_flit(a.request,a.state,a.target))
+                            else $fatal(1,"%s: ALMP wire format/CRC mismatch",case_name);
+                        ev.cyc=cycle; ev.req=a.request; ev.st=a.state; ev.tgt=a.target; ev.msg=a.message;
+                        almp_log[e].push_back(ev);
+                        grant_log[e].push_back(2); grant_cyc[e].push_back(cycle);
+                    end else begin
+                        nop_wire[e]++; grant_log[e].push_back(3); grant_cyc[e].push_back(cycle);
+                    end
+                end
+                w_idx[e]=(w_idx[e]+1)%4;
+            end else if (rdi_state_o[e]!=ST_ACTIVE) w_idx[e]=0;
+            if (alt_pending[e] && w_idx[e]==0) begin alteration[e]=alt_next[e]; alt_pending[e]=0; end
+            // ---- FDI receive delivery -------------------------------------------
+            for (int p=0;p<2;p++) if (fdi_pl_valid_o[e][p]) begin
+                if (out_idx[e][p]==0)
+                    assert(fdi_pl_rx_active_req_o[e][p] && fdi_lp_rx_active_sts_i[e][p])
+                        else $fatal(1,"%s: delivery started outside receiver-active",case_name);
+                out_part[e][p][out_idx[e][p]*512+:512]=fdi_pl_data_o[e][p];
+                if (out_idx[e][p]==3) begin
+                    fl_t wanted;
+                    assert(exp_rx[1-e][p].size()>0)
+                        else $fatal(1,"%s: unexpected/duplicate delivery at %0d protocol %0d",case_name,e,p);
+                    wanted=exp_rx[1-e][p].pop_front();
+                    assert(out_part[e][p]===wanted)
+                        else $fatal(1,"%s: protocol data mismatch at %0d protocol %0d",case_name,e,p);
+                    dlv[1-e][p]++;
+                end
+                out_idx[e][p]=(out_idx[e][p]+1)%4;
+            end
+            // ---- sideband log -----------------------------------------------------
+            if (dut.sb_tx_valid[e] && dut.sb_tx_ready[e]) begin
+                sb_ev_t ev; ev.cyc=cycle; ev.pkt=dut.sb_tx[e];
+                sb_txlog[e].push_back(ev);
+            end
+            if (sb_wire_valid_o[e]) begin
+                sb_ev_t ev; ev.cyc=cycle; ev.pkt=sb_wire_packet_o[e];
+                sb_log[e].push_back(ev);
+            end
+            // ---- state hierarchy, coverage and invariants ------------------------
+            seen_a[e][adapter_state_o[e]]=1;
+            if (adapter_state_o[e]!=prev_a[e]) begin
+                cov_a[prev_a[e]][adapter_state_o[e]]++;
+                trace.push_back($sformatf("%0d %s adapter %s->%s",cycle,e!=0?"B":"A",
+                    sname(prev_a[e]),sname(adapter_state_o[e])));
+            end
+            if (rdi_state_o[e]!=prev_r[e]) begin
+                cov_r[prev_r[e]][rdi_state_o[e]]++;
+                trace.push_back($sformatf("%0d %s RDI %s->%s",cycle,e!=0?"B":"A",
+                    sname(prev_r[e]),sname(rdi_state_o[e])));
+            end
+            for (int p=0;p<2;p++) if (fdi_pl_state_sts_o[e][p]!=prev_v[e][p]) begin
+                cov_v[prev_v[e][p]][fdi_pl_state_sts_o[e][p]]++;
+                trace.push_back($sformatf("%0d %s %s vLSM %s->%s",cycle,e!=0?"B":"A",p!=0?"cm":"io",
+                    sname(prev_v[e][p]),sname(fdi_pl_state_sts_o[e][p])));
+            end
+            if (check_hierarchy) begin
+                for (int p=0;p<2;p++) begin
+                    if (fdi_pl_trdy_o[e][p] && in_idx[e][p]==0)
+                        assert(fdi_pl_state_sts_o[e][p]==ST_ACTIVE)
+                            else $fatal(1,"%s: FDI trdy at %0d/%0d in %s",case_name,e,p,sname(fdi_pl_state_sts_o[e][p]));
+                    if (prev_v[e][p] inside {ST_RESET,ST_L1} && fdi_pl_state_sts_o[e][p]!=prev_v[e][p] &&
+                        !(fdi_pl_state_sts_o[e][p] inside {ST_RESET,ST_LINKRESET,ST_DISABLED,ST_LINKERROR}))
+                        assert(prev_clk_ok[e][p]) else $fatal(1,"%s: %0d/%0d left %s without clock handshake",
+                            case_name,e,p,sname(prev_v[e][p]));
+                    if (fdi_pl_rx_active_req_o[e][p] && !prev_rxreq[e][p] && fdi_pl_state_sts_o[e][p]==ST_RESET)
+                        assert(prev_clk_ok[e][p]) else $fatal(1,"%s: rx_active_req in Reset without clock",case_name);
+                end
+                // Adapter Active requires RDI Active (one-cycle reaction allowed).
+                if (adapter_state_o[e] inside {ST_ACTIVE,ST_PMNAK} && prev_a[e] inside {ST_ACTIVE,ST_PMNAK})
+                    assert(rdi_state_o[e]==ST_ACTIVE || prev_r[e]==ST_ACTIVE)
+                        else $fatal(1,"%s: Adapter Active while RDI %s",case_name,sname(rdi_state_o[e]));
+                for (int p=0;p<2;p++) begin
+                    automatic logic [3:0] v=fdi_pl_state_sts_o[e][p];
+                    if (v inside {ST_ACTIVE,ST_PMNAK} && prev_v[e][p] inside {ST_ACTIVE,ST_PMNAK})
+                        assert(adapter_state_o[e] inside {ST_ACTIVE,ST_PMNAK,ST_RETRAIN} ||
+                               prev_a[e] inside {ST_ACTIVE,ST_PMNAK,ST_RETRAIN})
+                            else $fatal(1,"%s: vLSM Active above Adapter %s",case_name,sname(adapter_state_o[e]));
+                    // Adapter PM entry only after every enabled vLSM is in PM.
+                    if (adapter_state_o[e] inside {ST_L1,ST_L2} && !(prev_a[e] inside {ST_L1,ST_L2}) &&
+                        fdi_pl_protocol_vld_o[e][p])
+                        assert(v inside {ST_L1,ST_L2})
+                            else $fatal(1,"%s: Adapter PM while vLSM %s",case_name,sname(v));
+                    if (prev2_a[e]==ST_LINKERROR && prev_a[e]==ST_LINKERROR && adapter_state_o[e]==ST_LINKERROR)
+                        assert(v==ST_LINKERROR) else $fatal(1,"%s: LinkError not propagated to vLSM",case_name);
+                end
+                if (rdi_state_o[e] inside {ST_L1,ST_L2} && prev_r[e]==rdi_state_o[e])
+                    assert(adapter_state_o[e] inside {ST_L1,ST_L2,ST_LINKRESET,ST_DISABLED,ST_LINKERROR})
+                        else $fatal(1,"%s: RDI PM while Adapter %s",case_name,sname(adapter_state_o[e]));
+            end
+            prev2_a[e]=prev_a[e]; prev2_r[e]=prev_r[e];
+            prev_a[e]=adapter_state_o[e]; prev_r[e]=rdi_state_o[e];
+            for (int p=0;p<2;p++) begin
+                prev_v[e][p]=fdi_pl_state_sts_o[e][p];
+                prev_clk_ok[e][p]=fdi_pl_clk_req_o[e][p] && fdi_lp_clk_ack_i[e][p];
+                prev_rxreq[e][p]=fdi_pl_rx_active_req_o[e][p];
+            end
+        end
+    end
+end
+
+// ---------------- helper tasks -------------------------------------------------
+task automatic tick(int n=1);
+    repeat(n) @(negedge clk);
+endtask
+// Change a direction's wire alteration at the next flit boundary.
+task automatic set_alteration(input int e,input fl_t v);
+    alt_next[e]=v; alt_pending[e]=1;
+    `WAIT_UNTIL(!alt_pending[e], 100, "alteration boundary")
+endtask
+task automatic defaults();
+    for (int e=0;e<2;e++) begin
+        adapter_caps_i[e]=ADAPTER_CAPS; cxl_caps_i[e]=CXL_CAPS;
+        for (int p=0;p<2;p++) begin
+            goal[e][p]=ST_ACTIVE; clk_ack_delay[e][p]=1; rx_sts_delay[e][p]=1;
+            wake_delay[e][p]=0; stall_ack_delay[e][p]=0;
+            rx_hold[e][p]=0; wake_hold[e][p]=0; gap_random[e][p]=0; bubble[e][p]=0;
+            arb_weight_i[e][p]=4'd1;
+        end
+    end
+    phy_enable_i=3; rdi_tx_allow_i=3; phy_retrain_i=0; sb_allow_i=3; sb_drop_i=0;
+    mainband_xor_i='0; mb_inject_valid_i=0; sideband_xor_i='0; sb_inject_valid_i=0;
+    retrain_req_i=0; error_clear_i=0; fdi_lp_linkerror_i='0; check_hierarchy=1;
+endtask
+function automatic bit all_active(input bit with_cm=1);
+    for (int e=0;e<2;e++) begin
+        if (fdi_pl_state_sts_o[e][P_IO]!=ST_ACTIVE) return 0;
+        if (with_cm && fdi_pl_state_sts_o[e][P_CM]!=ST_ACTIVE) return 0;
+    end
+    return 1;
+endfunction
+task automatic bring_up(input bit with_cm=1, input int bound=2000);
+    `WAIT_UNTIL(all_active(with_cm) || error_o!=0, bound, "bring-up to all vLSMs Active")
+    assert(error_o==0) else $fatal(1,"%s: bring-up error A=%0d B=%0d",case_name,error_o[0],error_o[1]);
+    tick(2);                          // let the monitors record the final transitions
+endtask
+task automatic snapshot_counters();
+    for (int e=0;e<2;e++) for (int p=0;p<2;p++) begin
+        base_txf[e][p]=tx_flush_count_o[e][p]; base_rxf[e][p]=rx_flush_count_o[e][p];
+        base_rxg[e][p]=rx_good_count_o[e][p]; base_wire[e][p]=wire_done[e][p];
+    end
+endtask
+task automatic start_case(input string name, input bit start=1);
+    tick(); case_name=name; rst_n=0;
+    defaults(); reset_scoreboards();
+    tick(4); rst_n=1;
+    snapshot_counters();
+    if (start) bring_up();
+endtask
+task automatic queue_flits(input int e,input int p,input int n);
+    for (int i=0;i<n;i++) begin
+        src_q[e][p].push_back(fixture(e,p,next_index[e][p])); next_index[e][p]++;
+    end
+endtask
+function automatic bit drained();
+    for (int e=0;e<2;e++) for (int p=0;p<2;p++)
+        if (src_q[e][p].size()!=0 || have_cur[e][p] || exp_rx[e][p].size()!=0 ||
+            exp_wire[e][p].size()!=0) return 0;
+    return 1;
+endfunction
+task automatic wait_drained(input int bound=40000);
+    `WAIT_UNTIL(drained() || error_o!=0, bound, "traffic drain")
+    assert(error_o==0) else $fatal(1,"%s: error during traffic A=%0d B=%0d",case_name,error_o[0],error_o[1]);
+endtask
+// Every accepted complete flit is delivered or explicitly accounted for.
+task automatic check_conservation();
+    for (int e=0;e<2;e++) for (int p=0;p<2;p++)
+        assert(acc[e][p]==dlv[e][p]+aborted[e][p]+uncertain[e][p] &&
+               exp_rx[e][p].size()==0 && exp_wire[e][p].size()==0)
+            else $fatal(1,"%s: conservation %0d/%0d acc=%0d dlv=%0d abort=%0d unc=%0d pend=%0d",
+                case_name,e,p,acc[e][p],dlv[e][p],aborted[e][p],uncertain[e][p],exp_rx[e][p].size());
+endtask
+// After a destructive transition: the undelivered suffix of each stream must
+// equal the flits the DUT reports as flushed at the sender (never completed on
+// the wire) plus those discarded at the receiver. "Uncertain" (sent completely
+// but neither delivered nor counted) is permitted only for abrupt faults.
+task automatic reconcile(input bit abrupt);
+    for (int e=0;e<2;e++) for (int p=0;p<2;p++) begin
+        int dtx,drx,n,unc;
+        n=exp_rx[e][p].size();
+        dtx=tx_flush_count_o[e][p]-base_txf[e][p];
+        drx=rx_flush_count_o[1-e][p]-base_rxf[1-e][p];
+        unc=n-dtx-drx;
+        if (exp_wire[e][p].size()!=dtx) begin
+            dump_trace(); debug_state();
+            $display("acc %0d sent %0d flush %0d base %0d wire_done %0d partial %0d",tx_accept_count_o[e][p],
+                tx_sent_count_o[e][p],tx_flush_count_o[e][p],base_txf[e][p],wire_done[e][p],tx_partial_count_o[e][p]);
+        end
+        assert(exp_wire[e][p].size()==dtx)
+            else $fatal(1,"%s: %0d/%0d sender flush %0d but %0d never reached the wire",
+                case_name,e,p,dtx,exp_wire[e][p].size());
+        assert(unc>=0 && (abrupt || unc==0))
+            else $fatal(1,"%s: %0d/%0d unaccounted work: pending %0d tx_flush %0d rx_flush %0d",
+                case_name,e,p,n,dtx,drx);
+        if (unc>0) assert(unc<=(wire_done[e][p]-base_wire[e][p])-(rx_good_count_o[1-e][p]-base_rxg[1-e][p]))
+            else $fatal(1,"%s: uncertain work exceeds wire-complete minus received",case_name);
+        aborted[e][p]+=n-unc; uncertain[e][p]+=unc;
+        exp_rx[e][p].delete(); exp_wire[e][p].delete(); src_q[e][p].delete();
+    end
+    snapshot_counters();
+endtask
+task automatic pass_case(input string note="");
+    cases++;
+    $display("PASS %-40s io:%0d/%0d cm:%0d/%0d dlv io:%0d/%0d cm:%0d/%0d abort:%0d unc:%0d %s",
+        case_name,acc[0][0],acc[1][0],acc[0][1],acc[1][1],dlv[0][0],dlv[1][0],dlv[0][1],dlv[1][1],
+        aborted[0][0]+aborted[0][1]+aborted[1][0]+aborted[1][1],
+        uncertain[0][0]+uncertain[0][1]+uncertain[1][0]+uncertain[1][1],note);
+endtask
+task automatic finish_good(input bit with_cm=1);
+    wait_drained();
+    tick(8);
+    assert(error_o==0 && all_active(with_cm)) else $fatal(1,"%s: final state",case_name);
+    check_conservation();
+    for (int e=0;e<2;e++) assert(sb_credits_o[e]==2) else $fatal(1,"%s: sideband credits",case_name);
+    pass_case();
+endtask
+task automatic expect_error(input int e,input error_t cause,input bit peer_remote=1,input int bound=400);
+    `WAIT_UNTIL(error_o[e]!=0, bound, "expected error")
+    assert(error_o[e]==cause) else $fatal(1,"%s: error %0d expected %0d",case_name,error_o[e],cause);
+    tick(30);
+    assert(error_o[e]==cause && first_error_o[e]==cause && adapter_state_o[e]==ST_LINKERROR &&
+           fdi_pl_state_sts_o[e][0]==ST_LINKERROR && fdi_pl_valid_o[e]==0 && fdi_pl_trdy_o[e]==0)
+        else $fatal(1,"%s: sticky error / hierarchy / gating",case_name);
+    if (peer_remote) assert(error_o[1-e]==ERR_REMOTE)
+        else $fatal(1,"%s: peer LinkError not coordinated: %0d",case_name,error_o[1-e]);
+endtask
+function automatic int count_almp(input int dir,input bit req,input logic [3:0] st,input logic [3:0] tgt);
+    int n=0;
+    foreach (almp_log[dir][i]) if (almp_log[dir][i].req==req && almp_log[dir][i].st==st &&
+                                   almp_log[dir][i].tgt==tgt) n++;
+    return n;
+endfunction
+function automatic int count_sb(input int dir,input logic [7:0] code,input logic [7:0] sub);
+    int n=0;
+    foreach (sb_log[dir][i]) if (sb_log[dir][i].pkt[23:16]==code && sb_log[dir][i].pkt[39:32]==sub) n++;
+    return n;
+endfunction
+task automatic inject_sb(input int e,input sb_packet_t pkt);
+    sb_inject_packet_i[e]=pkt; sb_inject_valid_i[e]=1; tick(); sb_inject_valid_i[e]=0;
+endtask
+// Inject a complete 4-beat mainband flit at receiver e (no stalls on RX).
+task automatic inject_mb(input int e,input fl_t f);
+    for (int b=0;b<4;b++) begin
+        mb_inject_data_i[e]=f[b*512+:512]; mb_inject_valid_i[e]=1; tick();
+    end
+    mb_inject_valid_i[e]=0;
+endtask
+task automatic print_coverage(input string suite);
+    int nv=0,na=0,nr=0;
+    string sv="",sa="",sr="";
+    for (int f=0;f<16;f++) for (int t=0;t<16;t++) begin
+        if (cov_v[f][t]>0) begin nv++; sv={sv,$sformatf(" %s>%s",sname(f[3:0]),sname(t[3:0]))}; end
+        if (cov_a[f][t]>0) begin na++; sa={sa,$sformatf(" %s>%s",sname(f[3:0]),sname(t[3:0]))}; end
+        if (cov_r[f][t]>0) begin nr++; sr={sr,$sformatf(" %s>%s",sname(f[3:0]),sname(t[3:0]))}; end
+    end
+    $display("COVERAGE %s vLSM transitions (%0d):%s",suite,nv,sv);
+    $display("COVERAGE %s Adapter transitions (%0d):%s",suite,na,sa);
+    $display("COVERAGE %s RDI transitions (%0d):%s",suite,nr,sr);
+endtask
+task automatic debug_state();
+    $display("error A %0d B %0d first A %0d B %0d am_fault A %0d B %0d dp_fault A %0d B %0d",error_o[0],error_o[1],
+        first_error_o[0],first_error_o[1],dut.am_fault[0],dut.am_fault[1],dut.dp_fault[0],dut.dp_fault[1]);
+    $display("ctrl phase A %0d B %0d  upper_req A %0h B %0h rdi_req A %0h B %0h",
+        dut.gen_endpoint[0].u_ctrl.phase, dut.gen_endpoint[1].u_ctrl.phase,
+        dut.gen_endpoint[0].upper_req, dut.gen_endpoint[1].upper_req, dut.rdi_req[0], dut.rdi_req[1]);
+    for (int e=0;e<2;e++) for (int p=0;p<2;p++)
+        $display(" %0d/%0d sts %0h req %0h wake %0b/%0b clk %0b/%0b rxa %0b/%0b vld %0b goal %0h nop_done %0b",
+            e,p,fdi_pl_state_sts_o[e][p],fdi_lp_state_req_i[e][p],fdi_lp_wake_req_i[e][p],
+            fdi_pl_wake_ack_o[e][p],fdi_pl_clk_req_o[e][p],fdi_lp_clk_ack_i[e][p],
+            fdi_pl_rx_active_req_o[e][p],fdi_lp_rx_active_sts_i[e][p],fdi_pl_protocol_vld_o[e][p],
+            goal[e][p],nop_done[e][p]);
+endtask
+task automatic dump_trace();
+    foreach (trace[i]) $display("  %s",trace[i]);
+endtask

@@ -1,117 +1,273 @@
 `timescale 1ns/1ps
+// Two FDI protocol interfaces (index 0 = CXL.io, 1 = CXL.cachemem), the
+// ARB/MUX transmit arbiter, Format 4 formatting, one RDI serializer, and the
+// receive demultiplexer. Arbitration happens only at complete-flit
+// boundaries; once a flit is presented on RDI its owner is locked until all
+// four beats are accepted.
+//
+// Arbitration contract: a pending ALMP has strict priority (at most one ALMP
+// per vLSM obligation is ever pending, so this cannot starve data). CXL.io and
+// cachemem share the rest by weighted round robin using the CXL ARB/MUX
+// Arbitration Control weights; a weight of 0 is treated as 1. When both are
+// eligible the current turn holder is granted and the turn passes after
+// weight[turn] consecutive grants. A single eligible stream is granted without
+// changing the turn state. A continuously eligible stream therefore waits at
+// most weight[other] data flits plus pending ALMPs.
 module ucie_adapter_datapath #(
     parameter int FIFO_DEPTH=4
 ) (
-    input logic clk,rst_n,active_i,
-    input logic [511:0] fdi_lp_data_i,
-    input logic fdi_lp_valid_i,fdi_lp_irdy_i,
-    output logic fdi_pl_trdy_o,
-    output logic [511:0] fdi_pl_data_o,
-    output logic fdi_pl_valid_o,
+    input logic clk,rst_n,
+    input logic [1:0] tx_open_i,tx_eligible_i,rx_open_i,discard_i,
+    input logic mb_tx_open_i,abort_i,
+    input logic [1:0] almp_rx_mode_i, // 0: unexpected, 1: deliver, 2: discard
+    input logic [1:0][3:0] weight_i,
+    input logic almp_tx_valid_i,
+    input logic [31:0] almp_tx_bytes_i,
+    output logic almp_tx_taken_o,
+    output logic almp_rx_valid_o,
+    output logic [31:0] almp_rx_bytes_o,
+    input logic [1:0][511:0] fdi_lp_data_i,
+    input logic [1:0] fdi_lp_valid_i,fdi_lp_irdy_i,
+    output logic [1:0] fdi_pl_trdy_o,
+    output logic [1:0][511:0] fdi_pl_data_o,
+    output logic [1:0] fdi_pl_valid_o,
     output logic [511:0] rdi_lp_data_o,
     output logic rdi_lp_valid_o,rdi_lp_irdy_o,
     input logic rdi_pl_trdy_i,
     input logic [511:0] rdi_pl_data_i,
-    input logic rdi_pl_valid_i,
+    input logic rdi_pl_valid_i,rdi_active_i,rdi_pl_stallreq_i,
+    output logic rdi_lp_stallack_o,
     output ucie_flit_pkg::error_t fault_o,
-    output logic tx_full_o,rx_full_o,
-    output logic [31:0] tx_count_o,rx_count_o,nop_count_o,
-    output logic [1:0] tx_collect_o,rx_collect_o
+    output logic [1:0] tx_boundary_o,tx_empty_o,rx_empty_o,
+    output logic mb_tx_idle_o,
+    output logic [1:0] tx_full_o,rx_full_o,
+    output logic [1:0][1:0] tx_collect_o,
+    output logic [1:0] rx_collect_o,
+    output logic [1:0][31:0] tx_accept_count_o,tx_sent_count_o,rx_good_count_o,
+    output logic [1:0][31:0] delivered_count_o,tx_flush_count_o,rx_flush_count_o,
+    output logic [1:0][31:0] tx_partial_count_o,
+    output logic [31:0] almp_tx_count_o,almp_rx_count_o,almp_discard_count_o,
+    output logic [31:0] nop_count_o,rx_partial_count_o
 );
     import ucie_flit_pkg::*;
-    flit_t tx_partial,rx_partial,tx_candidate,rx_candidate;
-    flit_t formatted,canonical,tx_head,rx_head;
-    logic [1:0] tx_collect,rx_collect,tx_emit,rx_emit;
-    logic tx_space,rx_space,tx_valid,rx_valid;
-    logic tx_fire,rx_finish,tx_finish,tx_pop,rx_pop;
-    logic crc_ok,header_ok,nop,tx_push,rx_push;
+    localparam logic [1:0] OWN_IO=2'd0, OWN_CM=2'd1, OWN_ALMP=2'd2;
 
-    assign fdi_pl_trdy_o=rst_n && active_i && (tx_collect!=0 || tx_space);
-    assign tx_fire=fdi_lp_valid_i && fdi_lp_irdy_i && fdi_pl_trdy_o;
-    assign tx_finish=tx_fire && tx_collect==3;
-    assign rx_finish=active_i && rdi_pl_valid_i && rx_collect==3;
+    // ---------------- FDI transmit assembly and per-protocol queues ----------
+    flit_t tx_partial[2],tx_candidate[2],tx_head[2];
+    logic [1:0] tx_collect[2];
+    logic [1:0] tx_space,tx_qvalid,tx_fire,tx_finish,tx_push,tx_pop,tx_pid_ok;
+    logic [1:0] tx_serial_pop,tx_discard_pop,tx_qempty;
+    for (genvar p=0;p<2;p++) begin : gen_tx
+        assign fdi_pl_trdy_o[p]=rst_n && !abort_i && !discard_i[p] &&
+            (tx_collect[p]!=0 || (tx_open_i[p] && tx_space[p]));
+        assign tx_fire[p]=fdi_lp_valid_i[p] && fdi_lp_irdy_i[p] && fdi_pl_trdy_o[p];
+        assign tx_finish[p]=tx_fire[p] && tx_collect[p]==3;
+        always_comb begin
+            tx_candidate[p]=tx_partial[p];
+            tx_candidate[p][int'(tx_collect[p])*512 +: 512]=fdi_lp_data_i[p];
+        end
+        assign tx_pid_ok[p]=tx_candidate[p][7:6]==(p==P_IO ? PID_IO : PID_CM);
+        assign tx_push[p]=tx_finish[p] && tx_pid_ok[p];
+        assign tx_pop[p]=tx_serial_pop[p] || tx_discard_pop[p];
+        assign tx_collect_o[p]=tx_collect[p];
+        assign tx_boundary_o[p]=tx_collect[p]==0;
+        ucie_sync_fifo #(.DATA_WIDTH(2048),.DEPTH(FIFO_DEPTH)) u_txq (
+            .clk(clk),.rst_n(rst_n),.push_v(tx_push[p]),.push_data(tx_candidate[p]),
+            .push_r(tx_space[p]),.pop_r(tx_pop[p]),.pop_v(tx_qvalid[p]),.pop_data(tx_head[p]),
+            .full(tx_full_o[p]),.empty(tx_qempty[p]),.occupancy()
+        );
+    end
+
+    // ---------------- Arbiter and RDI serializer ----------------------------
+    logic busy,turn,stallack;
+    logic [1:0] owner,sel,emit;
+    logic [3:0] run_count;
+    logic [31:0] almp_cur;
+    logic can_grant,grant,elig_io,elig_cm,accept;
+    logic [3:0] w_io,w_cm,w_turn;
+    flit_t cur_flit,formatted;
+    logic [1:0] cur_pid;
+    assign w_io=weight_i[P_IO]==0 ? 4'd1 : weight_i[P_IO];
+    assign w_cm=weight_i[P_CM]==0 ? 4'd1 : weight_i[P_CM];
+    assign w_turn=turn ? w_cm : w_io;
+    assign elig_io=tx_qvalid[P_IO] && tx_eligible_i[P_IO] && !discard_i[P_IO];
+    assign elig_cm=tx_qvalid[P_CM] && tx_eligible_i[P_CM] && !discard_i[P_CM];
+    assign can_grant=rst_n && !busy && !abort_i && mb_tx_open_i && rdi_active_i &&
+                     !rdi_pl_stallreq_i && !stallack;
     always_comb begin
-        tx_candidate=tx_partial;
-        tx_candidate[int'(tx_collect)*512 +: 512]=fdi_lp_data_i;
+        sel=OWN_IO;
+        if (almp_tx_valid_i) sel=OWN_ALMP;
+        else if (elig_io && elig_cm) sel=turn ? OWN_CM : OWN_IO;
+        else if (elig_cm) sel=OWN_CM;
+    end
+    assign grant=can_grant && (almp_tx_valid_i || elig_io || elig_cm);
+    assign almp_tx_taken_o=grant && sel==OWN_ALMP;
+    wire [1:0] cur_owner=busy ? owner : sel;
+    always_comb begin
+        case (cur_owner)
+            OWN_IO: begin cur_flit=tx_head[P_IO]; cur_pid=PID_IO; end
+            OWN_CM: begin cur_flit=tx_head[P_CM]; cur_pid=PID_CM; end
+            default: begin
+                cur_flit=almp_flit(busy ? almp_cur : almp_tx_bytes_i); cur_pid=PID_ALMP;
+            end
+        endcase
+    end
+    assign rdi_lp_valid_o=(busy || grant) && !abort_i;
+    assign rdi_lp_irdy_o=rdi_lp_valid_o;
+    assign rdi_lp_data_o=formatted[int'(emit)*512 +: 512];
+    assign accept=rdi_lp_valid_o && rdi_pl_trdy_i;
+    assign rdi_lp_stallack_o=stallack;
+    for (genvar p=0;p<2;p++) begin : gen_serial_pop
+        assign tx_serial_pop[p]=accept && emit==3 && cur_owner==p[1:0];
+        assign tx_discard_pop[p]=(discard_i[p] || abort_i) && tx_qvalid[p] &&
+            !(busy && owner==p[1:0] && !abort_i) && !tx_serial_pop[p];
+        assign tx_empty_o[p]=tx_qempty[p] && tx_collect[p]==0 && !(busy && owner==p[1:0]);
+    end
+    assign mb_tx_idle_o=!busy && tx_qempty==2'b11;
+
+    // ---------------- Receive assembly, check and demultiplex ---------------
+    flit_t rx_partial,rx_candidate,canonical,rx_head[2];
+    logic [1:0] rx_collect;
+    logic crc_ok,header_ok,rx_finish;
+    logic [1:0] rx_pid;
+    logic [1:0] rx_space,rx_qvalid,rx_push,rx_pop,rx_discard_pop,rx_qempty;
+    logic [1:0] rx_emit[2];
+    always_comb begin
         rx_candidate=rx_partial;
         rx_candidate[int'(rx_collect)*512 +: 512]=rdi_pl_data_i;
     end
+    assign rx_finish=rst_n && !abort_i && rdi_active_i && rdi_pl_valid_i && rx_collect==3;
+    assign rx_collect_o=rx_collect;
     ucie_flit_codec u_codec (
-        .protocol_flit_i(tx_candidate),.wire_flit_o(formatted),
-        .wire_flit_i(rx_candidate),.crc_ok_o(crc_ok),
-        .header_ok_o(header_ok),.nop_o(nop),.protocol_flit_o(canonical)
+        .protocol_flit_i(cur_flit),.tx_pid_i(cur_pid),.wire_flit_o(formatted),
+        .wire_flit_i(rx_candidate),.crc_ok_o(crc_ok),.header_ok_o(header_ok),
+        .rx_pid_o(rx_pid),.protocol_flit_o(canonical)
     );
+    wire rx_good=rx_finish && crc_ok && header_ok;
+    wire [1:0] rx_user={rx_good && rx_pid==PID_CM, rx_good && rx_pid==PID_IO};
+    assign almp_rx_valid_o=rx_good && rx_pid==PID_ALMP && almp_rx_mode_i==2'd1;
+    assign almp_rx_bytes_o=rx_candidate[47:16];
+    for (genvar p=0;p<2;p++) begin : gen_rx
+        assign rx_push[p]=rx_user[p] && !discard_i[p] && rx_open_i[p] && rx_space[p];
+        assign fdi_pl_valid_o[p]=rst_n && rx_qvalid[p] && (rx_emit[p]!=0 || !discard_i[p]);
+        assign fdi_pl_data_o[p]=rx_head[p][int'(rx_emit[p])*512 +: 512];
+        assign rx_discard_pop[p]=discard_i[p] && rx_qvalid[p] && rx_emit[p]==0;
+        assign rx_pop[p]=(fdi_pl_valid_o[p] && rx_emit[p]==3) || rx_discard_pop[p];
+        assign rx_empty_o[p]=rx_qempty[p];
+        ucie_sync_fifo #(.DATA_WIDTH(2048),.DEPTH(FIFO_DEPTH)) u_rxq (
+            .clk(clk),.rst_n(rst_n),.push_v(rx_push[p]),.push_data(canonical),
+            .push_r(rx_space[p]),.pop_r(rx_pop[p]),.pop_v(rx_qvalid[p]),.pop_data(rx_head[p]),
+            .full(rx_full_o[p]),.empty(rx_qempty[p]),.occupancy()
+        );
+    end
+
+    // ---------------- Faults (first matching cause) -------------------------
     always_comb begin
         fault_o=ERR_NONE;
-        if (active_i) begin
-            if (tx_collect!=0 && (!fdi_lp_valid_i || !fdi_lp_irdy_i))
+        for (int p=1;p>=0;p--) begin
+            if (!abort_i && !discard_i[p] && tx_collect[p]!=0 && (!fdi_lp_valid_i[p] || !fdi_lp_irdy_i[p]))
                 fault_o=ERR_FRAME;
-            else if (tx_finish && tx_candidate[7:6]!=2'b10)
-                fault_o=ERR_HEADER;
-            else if (rx_finish && !crc_ok) fault_o=ERR_CRC;
-            else if (rx_finish && !header_ok) fault_o=ERR_HEADER;
-            else if ((tx_finish && !tx_space) ||
-                     (rx_finish && !nop && !rx_space)) fault_o=ERR_OVERFLOW;
+            else if (tx_finish[p] && !tx_pid_ok[p]) fault_o=ERR_HEADER;
+        end
+        if (fault_o==ERR_NONE && rx_finish) begin
+            if (!crc_ok) fault_o=ERR_CRC;
+            else if (!header_ok) fault_o=ERR_HEADER;
+            else if (rx_pid==PID_ALMP && almp_rx_mode_i==2'd0) fault_o=ERR_HEADER;
+            else for (int p=0;p<2;p++)
+                if (rx_user[p] && !discard_i[p]) begin
+                    if (!rx_open_i[p]) fault_o=ERR_HEADER;
+                    else if (!rx_space[p]) fault_o=ERR_OVERFLOW;
+                end
         end
     end
-    assign tx_push=tx_finish && fault_o==ERR_NONE;
-    assign rx_push=rx_finish && crc_ok && header_ok && !nop && fault_o==ERR_NONE;
-    assign rdi_lp_valid_o=rst_n && active_i && tx_valid;
-    assign rdi_lp_irdy_o=rdi_lp_valid_o;
-    assign rdi_lp_data_o=tx_head[int'(tx_emit)*512 +: 512];
-    assign tx_pop=rdi_lp_valid_o && rdi_lp_irdy_o && rdi_pl_trdy_i && tx_emit==3;
-    assign fdi_pl_valid_o=rst_n && active_i && rx_valid;
-    assign fdi_pl_data_o=rx_head[int'(rx_emit)*512 +: 512];
-    assign rx_pop=fdi_pl_valid_o && rx_emit==3;
-    assign tx_collect_o=tx_collect;
-    assign rx_collect_o=rx_collect;
 
-    ucie_sync_fifo #(.DATA_WIDTH(2048),.DEPTH(FIFO_DEPTH)) u_tx (
-        .clk(clk),.rst_n(rst_n),.push_v(tx_push),.push_data(formatted),
-        .push_r(tx_space),.pop_r(tx_pop),.pop_v(tx_valid),.pop_data(tx_head),
-        .full(tx_full_o),.empty(),.occupancy()
-    );
-    ucie_sync_fifo #(.DATA_WIDTH(2048),.DEPTH(FIFO_DEPTH)) u_rx (
-        .clk(clk),.rst_n(rst_n),.push_v(rx_push),.push_data(canonical),
-        .push_r(rx_space),.pop_r(rx_pop),.pop_v(rx_valid),.pop_data(rx_head),
-        .full(rx_full_o),.empty(),.occupancy()
-    );
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            tx_partial<='0; rx_partial<='0;
-            tx_collect<=0; rx_collect<=0; tx_emit<=0; rx_emit<=0;
-            tx_count_o<=0; rx_count_o<=0; nop_count_o<=0;
-        end else if (active_i) begin
-            if (tx_fire) begin
-                tx_partial[int'(tx_collect)*512 +: 512]<=fdi_lp_data_i;
-                tx_collect<=tx_collect+1'b1;
+            for (int p=0;p<2;p++) begin
+                tx_partial[p]<='0; tx_collect[p]<=0; rx_emit[p]<=0;
+                tx_accept_count_o[p]<=0; tx_sent_count_o[p]<=0; rx_good_count_o[p]<=0;
+                delivered_count_o[p]<=0; tx_flush_count_o[p]<=0; rx_flush_count_o[p]<=0;
+                tx_partial_count_o[p]<=0;
             end
-            if (rdi_pl_valid_i) begin
+            rx_partial<='0; rx_collect<=0;
+            busy<=0; owner<=OWN_IO; emit<=0; turn<=0; run_count<=0; almp_cur<='0;
+            stallack<=0;
+            almp_tx_count_o<=0; almp_rx_count_o<=0; almp_discard_count_o<=0;
+            nop_count_o<=0; rx_partial_count_o<=0;
+        end else begin
+            stallack<=rdi_pl_stallreq_i && !busy && !grant;
+            for (int p=0;p<2;p++) begin
+                // An abrupt abort, or a vLSM leaving for LinkReset/Disabled/LinkError
+                // (which the RDI may impose before an FDI flit boundary), drops
+                // a partial FDI assembly; it is counted, never transmitted.
+                if (abort_i || discard_i[p]) begin
+                    if (tx_collect[p]!=0) tx_partial_count_o[p]<=tx_partial_count_o[p]+1;
+                    tx_collect[p]<=0;
+                end else if (tx_fire[p]) begin
+                    tx_partial[p][int'(tx_collect[p])*512 +: 512]<=fdi_lp_data_i[p];
+                    tx_collect[p]<=tx_collect[p]+1'b1;
+                end
+                if (tx_push[p]) tx_accept_count_o[p]<=tx_accept_count_o[p]+1;
+                if (tx_serial_pop[p]) tx_sent_count_o[p]<=tx_sent_count_o[p]+1;
+                if (tx_discard_pop[p]) tx_flush_count_o[p]<=tx_flush_count_o[p]+1;
+                if (rx_push[p]) rx_good_count_o[p]<=rx_good_count_o[p]+1;
+                rx_flush_count_o[p]<=rx_flush_count_o[p]+32'(rx_user[p] && discard_i[p])+
+                                     32'(rx_discard_pop[p]);
+                if (fdi_pl_valid_o[p]) begin
+                    rx_emit[p]<=rx_emit[p]+1'b1;
+                    if (rx_emit[p]==3) delivered_count_o[p]<=delivered_count_o[p]+1;
+                end
+            end
+            // Serializer: lock the owner as soon as a beat is presented.
+            if (abort_i) begin
+                busy<=0; emit<=0; turn<=0; run_count<=0;   // arbiter restarts with the link
+            end else begin
+                if (grant) begin
+                    busy<=1; owner<=sel;
+                    if (sel==OWN_ALMP) almp_cur<=almp_tx_bytes_i;
+                    else if (elig_io && elig_cm) begin
+                        if (run_count+1>=w_turn) begin turn<=!turn; run_count<=0; end
+                        else run_count<=run_count+1;
+                    end
+                end
+                if (accept) begin
+                    emit<=emit+1'b1;
+                    if (emit==3) begin
+                        busy<=0;
+                        if (cur_owner==OWN_ALMP) almp_tx_count_o<=almp_tx_count_o+1;
+                    end
+                end
+            end
+            // Receive assembly. Leaving RDI Active or an abrupt abort discards
+            // a partial flit; it is counted, never delivered.
+            if (abort_i || !rdi_active_i) begin
+                if (rx_collect!=0) rx_partial_count_o<=rx_partial_count_o+1;
+                rx_collect<=0;
+            end else if (rdi_pl_valid_i) begin
                 rx_partial[int'(rx_collect)*512 +: 512]<=rdi_pl_data_i;
                 rx_collect<=rx_collect+1'b1;
             end
-            if (rdi_lp_valid_o && rdi_pl_trdy_i) begin
-                tx_emit<=tx_emit+1'b1;
-                if (tx_emit==3) tx_count_o<=tx_count_o+1'b1;
-            end
-            if (fdi_pl_valid_o) begin
-                rx_emit<=rx_emit+1'b1;
-                if (rx_emit==3) rx_count_o<=rx_count_o+1'b1;
-            end
-            if (rx_finish && crc_ok && header_ok && nop)
-                nop_count_o<=nop_count_o+1'b1;
+            if (rx_good && rx_pid==PID_NOP) nop_count_o<=nop_count_o+1;
+            if (almp_rx_valid_o) almp_rx_count_o<=almp_rx_count_o+1;
+            if (rx_good && rx_pid==PID_ALMP && almp_rx_mode_i==2'd2)
+                almp_discard_count_o<=almp_discard_count_o+1;
         end
     end
 `ifndef SYNTHESIS
     initial if (FIFO_DEPTH<2 || (FIFO_DEPTH & (FIFO_DEPTH-1))!=0)
         $fatal(1,"FIFO_DEPTH must be a power of two >=2");
-    assert property (@(posedge clk) disable iff(!rst_n || !active_i)
-        fdi_lp_valid_i && fdi_lp_irdy_i && !fdi_pl_trdy_o |=>
-        fdi_lp_valid_i && fdi_lp_irdy_i && $stable(fdi_lp_data_i))
-        else $fatal(1,"FDI source changed a stalled transfer");
-    assert property (@(posedge clk) disable iff(!rst_n || !active_i)
+    for (genvar p=0;p<2;p++) begin : gen_assert
+        assert property (@(posedge clk) disable iff(!rst_n || abort_i || discard_i[p])
+            fdi_lp_valid_i[p] && fdi_lp_irdy_i[p] && !fdi_pl_trdy_o[p] && tx_collect[p]!=0 |=>
+            fdi_lp_valid_i[p] && fdi_lp_irdy_i[p] && $stable(fdi_lp_data_i[p]))
+            else $fatal(1,"FDI source changed a stalled mid-flit transfer");
+    end
+    assert property (@(posedge clk) disable iff(!rst_n || abort_i)
         rdi_lp_valid_o && !rdi_pl_trdy_i |=>
-        rdi_lp_valid_o && rdi_lp_irdy_o && $stable(rdi_lp_data_o))
-        else $fatal(1,"RDI source changed a stalled transfer");
+        rdi_lp_valid_o && $stable(rdi_lp_data_o) && $stable(cur_owner))
+        else $fatal(1,"RDI source changed a stalled transfer or its owner");
+    assert property (@(posedge clk) disable iff(!rst_n)
+        stallack |-> !rdi_lp_valid_o)
+        else $fatal(1,"RDI valid asserted while lp_stallack");
 `endif
 endmodule

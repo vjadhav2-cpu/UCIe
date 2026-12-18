@@ -1,21 +1,34 @@
 `timescale 1ns/1ps
-// Restricted DP/UP capability exchange and Stack0 Active-entry handshake.
-// Clock gating is tied off (common, always-running clock). PHY training is modeled.
+// Stack 0 Adapter controller: DP/UP parameter exchange (UCIe 3.1.1), the
+// Adapter LSM coordinated over sideband {LinkMgmt.Adapter0.*} (Table 53), RDI
+// state requests, and LinkError coordination. The ARB/MUX (ucie_arbmux) is
+// the "Protocol Layer" of this Adapter LSM and supplies upper_req_i.
+//
+// The combined controller also originates the PHY-sourced
+// {LinkMgmt.RDI.Req/Rsp.LinkError} messages; other RDI-level coordination
+// (Retrain, PM, LinkReset, Disabled at RDI) is abstracted by the coupled PHY
+// models. Clock gating is not modeled on RDI (common running clock).
 module ucie_adapter_ctrl #(
     parameter bit IS_DP=1,
-    parameter int TIMEOUT_CYCLES=800000
+    parameter int TIMEOUT_CYCLES=800000,
+    parameter int PM_NAK_CYCLES=100,
+    parameter int PM_HOLDOFF_CYCLES=32,
+    parameter int PM_RETRY_CYCLES=200
 ) (
     input logic clk,rst_n,
     input logic [63:0] adapter_caps_i,cxl_caps_i,
     input logic [3:0] rdi_state_sts_i,
     output logic [3:0] rdi_state_req_o,
-    input logic [3:0] fdi_state_req_i,
-    input logic fdi_rx_active_sts_i,
-    output logic [3:0] fdi_state_sts_o,
-    output logic fdi_inband_pres_o,fdi_protocol_vld_o,fdi_rx_active_req_o,
-    input ucie_flit_pkg::error_t datapath_fault_i,
-    output logic active_o,
-    output ucie_flit_pkg::error_t error_o,
+    output logic rdi_linkerror_o,
+    input logic [3:0] upper_req_i,
+    input ucie_flit_pkg::error_t upper_fault_i,datapath_fault_i,
+    input logic retrain_req_i,error_clear_i,
+    input logic [1:0] tx_boundary_i,
+    input logic mb_tx_idle_i,
+    output logic tx_block_o,mb_tx_open_o,mb_rx_open_o,abort_o,negotiated_o,
+    output logic [3:0] adapter_state_o,
+    output logic [63:0] fin_adapter_o,fin_cxl_o,
+    output ucie_flit_pkg::error_t error_o,first_error_o,
     output ucie_flit_pkg::sb_packet_t sb_packet_o,
     output logic sb_valid_o,
     input logic sb_ready_i,sb_credit_return_i,
@@ -25,31 +38,48 @@ module ucie_adapter_ctrl #(
     output logic [31:0] sb_tx_count_o,sb_rx_count_o
 );
     import ucie_flit_pkg::*;
-    typedef enum logic [3:0] {
+    typedef enum logic [4:0] {
         WAIT_PHY,D_ADV_A,D_WAIT_A,D_FIN_A,D_ADV_C,D_WAIT_C,D_FIN_C,
         U_WAIT_A,U_ADV_A,U_WAIT_FA,U_WAIT_C,U_ADV_C,U_WAIT_FC,
-        ACTIVE_ENTRY,RUN,FAILED
+        ACTIVE_ENTRY,RUN,PM_REQ,PM_STATE,RETRAIN,LR_REQ,LINKRESET,DIS_REQ,DISABLED,FAILED
     } phase_t;
+    // Link-management subcodes (Table 53).
+    localparam logic [7:0] SC_ACTIVE=8'h01, SC_PMNAK=8'h02, SC_L1=8'h04, SC_L2=8'h08,
+        SC_LINKRESET=8'h09, SC_LINKERROR=8'h0a, SC_DISABLE=8'h0c;
     phase_t phase,previous_phase;
     sb_packet_t tx_packet;
     logic tx_pending;
     logic [1:0] credits;
-    logic [63:0] peer_adapter,peer_cxl;
-    logic negotiated,fin_c_issued,peer_req,peer_rsp,req_issued,rsp_issued,req_done,rsp_done;
+    logic [63:0] local_adv,peer_adapter,local_cxl,peer_cxl,fin_adapter,fin_cxl;
+    logic negotiated,fin_c_issued,reentry,from_pm,nop_cycle,retrain_pend,clear_req;
+    logic peer_req,peer_rsp,req_issued,rsp_issued,req_done,rsp_done;
     logic peer_error_req,error_req_issued,error_rsp_issued;
-    int unsigned timer;
+    logic pmnak,dp_pm_pend,remote_down,remote_down_dis;
+    logic [3:0] pm_kind,dp_pm_kind;
+    logic [7:0] rsp_sc; logic rsp_due; // queued response subcode
+    int unsigned timer,aux;
     wire tx_fire=sb_valid_o && sb_ready_i;
     wire [4:0] opcode=sb_packet_i[4:0];
     wire [7:0] code=sb_packet_i[23:16];
     wire [7:0] subcode=sb_packet_i[39:32];
     wire [15:0] info=sb_packet_i[55:40];
     wire [63:0] rx_data=sb_packet_i[127:64];
-    wire phy_error_req=opcode==5'h12 && code==8'h01 && subcode==8'h0a;
-    wire phy_error_rsp=opcode==5'h12 && code==8'h02 && subcode==8'h0a;
+    wire phy_error_req=opcode==5'h12 && code==8'h01 && subcode==SC_LINKERROR;
+    wire phy_error_rsp=opcode==5'h12 && code==8'h02 && subcode==SC_LINKERROR;
     wire header_valid=(opcode==5'h1b || opcode==5'h12) &&
         (sb_packet_i[31:29]==(phy_error_req || phy_error_rsp ? 3'd2 : 3'd1)) &&
         (sb_packet_i[58:56]==(phy_error_req || phy_error_rsp ? 3'd6 : 3'd5));
-    wire adapter_role_ok=IS_DP ? (rx_data[22:21]==2'b10) : (rx_data[22:21]==2'b01);
+    wire a_req=opcode==5'h12 && code==8'h03;
+    wire a_rsp=opcode==5'h12 && code==8'h04;
+    wire a_stall=info==16'hffff;
+    wire a_info_ok=info==16'h0 || a_stall;
+    wire cap_stall=opcode==5'h1b && (code==1 || code==2) && (subcode==0 || subcode==1) && a_stall;
+    wire negotiating=phase inside {D_ADV_A,D_WAIT_A,D_FIN_A,D_ADV_C,D_WAIT_C,D_FIN_C,
+                                   U_WAIT_A,U_ADV_A,U_WAIT_FA,U_WAIT_C,U_ADV_C,U_WAIT_FC};
+    wire rdi_active=rdi_state_sts_i==ST_ACTIVE;
+    wire down_req=upper_req_i==ST_LINKRESET || upper_req_i==ST_DISABLED;
+    wire boundary=tx_boundary_i==2'b11;
+
     logic stall_expected,receive_expected;
     always_comb begin
         stall_expected=0;
@@ -58,16 +88,17 @@ module ucie_adapter_ctrl #(
             D_WAIT_C,U_WAIT_C: stall_expected=opcode==5'h1b && code==1 && subcode==1;
             U_WAIT_FA: stall_expected=opcode==5'h1b && code==2 && subcode==0;
             U_WAIT_FC: stall_expected=opcode==5'h1b && code==2 && subcode==1;
+            ACTIVE_ENTRY: stall_expected=(a_req || a_rsp) && subcode==SC_ACTIVE;
+            PM_REQ: stall_expected=a_rsp && (subcode==SC_L1 || subcode==SC_L2);
             default: ;
         endcase
-        stall_expected=stall_expected && info==16'hffff;
+        stall_expected=stall_expected && a_stall;
         receive_expected=0;
-        case(phase)
+        case (phase)
             D_WAIT_A,U_WAIT_A: receive_expected=opcode==5'h1b && code==1 && subcode==0;
             D_WAIT_C,U_WAIT_C: receive_expected=opcode==5'h1b && code==1 && subcode==1;
             U_WAIT_FA: receive_expected=opcode==5'h1b && code==2 && subcode==0;
             U_WAIT_FC: receive_expected=opcode==5'h1b && code==2 && subcode==1;
-            ACTIVE_ENTRY: receive_expected=opcode==5'h12 && subcode==1 && (code==3 || code==4);
             default: ;
         endcase
     end
@@ -75,13 +106,49 @@ module ucie_adapter_ctrl #(
     assign sb_packet_o=tx_packet;
     assign sb_valid_o=rst_n && tx_pending && credits!=0;
     assign sb_credits_o=credits;
-    assign rdi_state_req_o=!rst_n ? ST_RESET :
-                          error_o==ERR_NONE ? ST_ACTIVE : ST_LINKERROR;
-    assign active_o=rst_n && phase==RUN && error_o==ERR_NONE && rdi_state_sts_i==ST_ACTIVE;
-    assign fdi_state_sts_o=error_o!=ERR_NONE ? ST_LINKERROR : active_o ? ST_ACTIVE : ST_RESET;
-    assign fdi_inband_pres_o=rst_n && negotiated && error_o==ERR_NONE;
-    assign fdi_protocol_vld_o=fdi_inband_pres_o;
-    assign fdi_rx_active_req_o=fdi_inband_pres_o && fdi_state_req_i==ST_ACTIVE;
+    assign fin_adapter_o=fin_adapter;
+    assign fin_cxl_o=fin_cxl;
+    assign negotiated_o=negotiated;
+    assign abort_o=phase==FAILED;
+    assign rdi_linkerror_o=rst_n && phase==FAILED && !clear_req;
+    assign mb_tx_open_o=rdi_active && (phase==RUN || phase==LR_REQ || phase==DIS_REQ);
+    assign mb_rx_open_o=(phase==ACTIVE_ENTRY && rsp_done) ||
+        phase inside {RUN,PM_REQ,LR_REQ,DIS_REQ};
+    assign tx_block_o=phase inside {LR_REQ,LINKRESET,DIS_REQ,DISABLED,FAILED} ||
+        remote_down || (down_req && phase inside {RUN,PM_STATE,RETRAIN,ACTIVE_ENTRY});
+    always_comb begin
+        case (phase)
+            ACTIVE_ENTRY: adapter_state_o=reentry ? ST_RETRAIN : ST_RESET;
+            RUN: adapter_state_o=pmnak ? ST_PMNAK : ST_ACTIVE;
+            PM_REQ,LR_REQ,DIS_REQ: adapter_state_o=ST_ACTIVE;
+            PM_STATE: adapter_state_o=pm_kind;
+            RETRAIN: adapter_state_o=ST_RETRAIN;
+            LINKRESET: adapter_state_o=ST_LINKRESET;
+            DISABLED: adapter_state_o=ST_DISABLED;
+            FAILED: adapter_state_o=ST_LINKERROR;
+            default: adapter_state_o=ST_RESET;
+        endcase
+        case (phase)
+            WAIT_PHY: rdi_state_req_o=nop_cycle ? ST_NOP : ST_ACTIVE;
+            RUN,PM_REQ,LR_REQ,DIS_REQ,ACTIVE_ENTRY:
+                rdi_state_req_o=retrain_pend ? ST_RETRAIN : ST_ACTIVE;
+            PM_STATE: rdi_state_req_o=upper_req_i==ST_ACTIVE ? ST_ACTIVE : pm_kind;
+            RETRAIN: rdi_state_req_o=nop_cycle ? ST_NOP : ST_ACTIVE;
+            LINKRESET: rdi_state_req_o=(rdi_state_sts_i==ST_LINKRESET && upper_req_i==ST_ACTIVE) ?
+                                       ST_ACTIVE : ST_LINKRESET;
+            DISABLED: rdi_state_req_o=(rdi_state_sts_i==ST_DISABLED && upper_req_i==ST_ACTIVE) ?
+                                      ST_ACTIVE : ST_DISABLED;
+            FAILED: rdi_state_req_o=clear_req ? ST_ACTIVE : ST_NOP;
+            default: rdi_state_req_o=ST_ACTIVE;
+        endcase
+        // The RDI may reach LinkReset/Disabled (coupled from the remote side)
+        // one cycle before this controller follows; an Active request in that
+        // cycle would be an exit request, so hold the RDI state instead.
+        if ((rdi_state_sts_i==ST_LINKRESET || rdi_state_sts_i==ST_DISABLED) &&
+            !(phase inside {LINKRESET,DISABLED}))
+            rdi_state_req_o=rdi_state_sts_i;
+        if (!rst_n) rdi_state_req_o=ST_NOP;
+    end
 
     task automatic send_packet(input bit data_valid,input logic [7:0] c,s,
         input logic [63:0] d,input bit phy=0);
@@ -90,22 +157,44 @@ module ucie_adapter_ctrl #(
     endtask
     task automatic fail(input error_t cause);
         error_o<=cause;
+        if (first_error_o==ERR_NONE) first_error_o<=cause;
         phase<=FAILED;
-        tx_pending<=0;
+        tx_pending<=0; rsp_due<=0;
+        clear_req<=0;
+    endtask
+    task automatic restart();
+        phase<=WAIT_PHY; nop_cycle<=1;
+        negotiated<=0; fin_c_issued<=0; reentry<=0; from_pm<=0; retrain_pend<=0;
+        peer_req<=0; peer_rsp<=0; req_issued<=0; rsp_issued<=0; req_done<=0; rsp_done<=0;
+        pmnak<=0; dp_pm_pend<=0; remote_down<=0; remote_down_dis<=0; rsp_due<=0;
+        tx_pending<=0; fin_adapter<='0; fin_cxl<='0; peer_adapter<='0; peer_cxl<='0;
+    endtask
+    task automatic begin_entry(input bit re);
+        phase<=ACTIVE_ENTRY; reentry<=re;
+        peer_rsp<=0; req_issued<=0; rsp_issued<=0; req_done<=0; rsp_done<=0;
+    endtask
+    // Respond (once the FDI TX is at a flit boundary) and enter the state.
+    task automatic accept_down(input bit dis);
+        remote_down<=1; remote_down_dis<=dis;
     endtask
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             phase<=WAIT_PHY; previous_phase<=WAIT_PHY;
             tx_packet<='0; tx_pending<=0; credits<=2;
-            peer_adapter<=0; peer_cxl<=0; negotiated<=0; fin_c_issued<=0;
-            peer_req<=0; peer_rsp<=0; req_issued<=0; rsp_issued<=0;
-            req_done<=0; rsp_done<=0;
+            local_adv<='0; peer_adapter<='0; local_cxl<='0; peer_cxl<='0;
+            fin_adapter<='0; fin_cxl<='0;
+            negotiated<=0; fin_c_issued<=0; reentry<=0; from_pm<=0; nop_cycle<=1;
+            retrain_pend<=0; clear_req<=0;
+            peer_req<=0; peer_rsp<=0; req_issued<=0; rsp_issued<=0; req_done<=0; rsp_done<=0;
             peer_error_req<=0; error_req_issued<=0; error_rsp_issued<=0;
-            error_o<=ERR_NONE; timer<=0;
+            pmnak<=0; dp_pm_pend<=0; remote_down<=0; remote_down_dis<=0;
+            pm_kind<=ST_L1; dp_pm_kind<=ST_L1; rsp_sc<=0; rsp_due<=0;
+            error_o<=ERR_NONE; first_error_o<=ERR_NONE; timer<=0; aux<=0;
             sb_tx_count_o<=0; sb_rx_count_o<=0;
         end else begin
             previous_phase<=phase;
+            if (phase!=WAIT_PHY && phase!=RETRAIN) nop_cycle<=1;
             case ({sb_credit_return_i,tx_fire})
                 2'b10: credits<=credits+1'b1;
                 2'b01: credits<=credits-1'b1;
@@ -114,123 +203,351 @@ module ucie_adapter_ctrl #(
             if (tx_fire) begin
                 tx_pending<=0;
                 sb_tx_count_o<=sb_tx_count_o+1'b1;
-                if (tx_packet[4:0]==5'h12 && tx_packet[39:32]==1) begin
-                    if (tx_packet[23:16]==3) req_done<=1;
-                    if (tx_packet[23:16]==4) rsp_done<=1;
-                end
+                if (tx_packet[4:0]==5'h12 && tx_packet[23:16]==3 && tx_packet[39:32]==SC_ACTIVE)
+                    req_done<=1;
+                if (tx_packet[4:0]==5'h12 && tx_packet[23:16]==4 && tx_packet[39:32]==SC_ACTIVE)
+                    rsp_done<=1;
             end
             if (sb_valid_i) sb_rx_count_o<=sb_rx_count_o+1'b1;
-            // One deadline for the complete capability exchange, not a fresh
-            // deadline per message. Active entry gets a separate deadline.
-            if (rdi_state_sts_i!=ST_ACTIVE || phase==RUN || error_o!=ERR_NONE ||
-                (phase==ACTIVE_ENTRY && previous_phase!=ACTIVE_ENTRY) ||
-                (sb_valid_i && stall_expected)) timer<=0;
-            else timer<=timer+1;
+            if (retrain_req_i && phase==RUN) retrain_pend<=1;
+            if (error_clear_i && phase==FAILED) clear_req<=1;
 
-            if (error_o!=ERR_NONE) begin
+            // One deadline for the complete capability exchange; separate
+            // deadlines for Active entry (from the first Active request sent or
+            // received) and for each awaited LinkMgmt response.
+            if (!(negotiating || phase inside {ACTIVE_ENTRY,PM_REQ,LR_REQ,DIS_REQ}) ||
+                (phase!=previous_phase && phase inside {ACTIVE_ENTRY,PM_REQ,LR_REQ,DIS_REQ}) ||
+                (sb_valid_i && stall_expected) ||
+                (phase==ACTIVE_ENTRY && !req_issued && !peer_req)) timer<=0;
+            else if (rdi_active || !negotiating) timer<=timer+1;
+
+            if (phase==FAILED) begin
                 if (sb_valid_i && sb_parity_ok(sb_packet_i) && header_valid && phy_error_req)
                     peer_error_req<=1;
-                if (!tx_pending) begin
+                if (!tx_pending && !clear_req) begin
                     if (peer_error_req && !error_rsp_issued) begin
-                        send_packet(0,2,8'h0a,0,1);
+                        send_packet(0,2,SC_LINKERROR,0,1);
                         error_rsp_issued<=1;
                     end else if (!error_req_issued) begin
-                        send_packet(0,1,8'h0a,0,1);
+                        send_packet(0,1,SC_LINKERROR,0,1);
                         error_req_issued<=1;
                     end
                 end
+                // LinkError exit (8.3.2.7): software clears the error status;
+                // the PHY enforces minimum residency before reaching Reset.
+                if (clear_req && rdi_state_sts_i==ST_RESET && !tx_pending) begin
+                    restart(); error_o<=ERR_NONE; clear_req<=0;
+                    peer_error_req<=0; error_req_issued<=0; error_rsp_issued<=0;
+                end
             end else if (datapath_fault_i!=ERR_NONE) fail(datapath_fault_i);
-            else if (phase!=WAIT_PHY && rdi_state_sts_i!=ST_ACTIVE) fail(ERR_PHY);
+            else if (upper_fault_i!=ERR_NONE) fail(upper_fault_i);
             else if (sb_valid_i && !sb_parity_ok(sb_packet_i)) fail(ERR_SB_PARITY);
             else if (sb_valid_i && !header_valid) fail(ERR_SB_PROTOCOL);
             else if (sb_valid_i && phy_error_req) begin
                 peer_error_req<=1;
                 fail(ERR_REMOTE);
-            end else if(sb_valid_i && !receive_expected) fail(ERR_SB_PROTOCOL);
-            else if (rdi_state_sts_i==ST_ACTIVE && phase!=RUN &&
-                         timer>=TIMEOUT_CYCLES-1 && !(sb_valid_i && stall_expected))
+            end else if ((negotiating || (phase==ACTIVE_ENTRY && !reentry)) &&
+                         rdi_state_sts_i==ST_RESET) restart();
+            else if ((negotiating || (phase==ACTIVE_ENTRY && !reentry)) && !rdi_active)
+                fail(ERR_PHY);
+            else if ((negotiating || phase==ACTIVE_ENTRY) && rdi_active &&
+                     timer>=TIMEOUT_CYCLES-1 && !(sb_valid_i && stall_expected))
                 fail(ERR_TIMEOUT);
-            else if (sb_valid_i && stall_expected) begin end
-            else begin
+            else if (phase inside {RUN,PM_REQ,LR_REQ,DIS_REQ} || (phase==ACTIVE_ENTRY && reentry))
+                begin
+                case (rdi_state_sts_i)
+                    ST_ACTIVE: run_phase();
+                    ST_RETRAIN: begin
+                        phase<=RETRAIN; from_pm<=0; retrain_pend<=0; dp_pm_pend<=0;
+                    end
+                    ST_LINKRESET: enter_down(0);
+                    ST_DISABLED: enter_down(1);
+                    default: fail(ERR_PHY);
+                endcase
+            end else begin
                 case (phase)
-                    WAIT_PHY: if (rdi_state_sts_i==ST_ACTIVE)
-                        phase<=IS_DP ? D_ADV_A : U_WAIT_A;
-                    D_ADV_A: if (!tx_pending) begin
-                        send_packet(1,1,0,role_caps(adapter_caps_i,1)); phase<=D_WAIT_A;
-                    end
-                    U_WAIT_A,D_WAIT_A: if (sb_valid_i) begin
-                        if (opcode!=5'h1b || code!=1 || subcode!=0 || info!=0)
-                            fail(ERR_SB_PROTOCOL);
-                        else if (!supported_adapter(rx_data) || !adapter_role_ok)
-                            fail(ERR_MODE);
-                        else begin peer_adapter<=rx_data; phase<=IS_DP ? D_FIN_A : U_ADV_A; end
-                    end
-                    U_ADV_A: if (!tx_pending) begin
-                        send_packet(1,1,0,role_caps(adapter_caps_i,0)); phase<=U_WAIT_FA;
-                    end
-                    D_FIN_A: if (!tx_pending) begin
-                        send_packet(1,2,0,role_caps(adapter_caps_i & peer_adapter,1)); phase<=D_ADV_C;
-                    end
-                    U_WAIT_FA: if (sb_valid_i) begin
-                        if (opcode!=5'h1b || code!=2 || subcode!=0 || info!=0)
-                            fail(ERR_SB_PROTOCOL);
-                        else if (!supported_adapter(rx_data) || !adapter_role_ok ||
-                            ((rx_data & ~(64'h3<<21))!=
-                             ((adapter_caps_i & peer_adapter) & ~(64'h3<<21)))) fail(ERR_MODE);
-                        else phase<=U_WAIT_C;
-                    end
-                    D_ADV_C: if (!tx_pending) begin
-                        send_packet(1,1,1,cxl_caps_i); phase<=D_WAIT_C;
-                    end
-                    U_WAIT_C,D_WAIT_C: if (sb_valid_i) begin
-                        if (opcode!=5'h1b || code!=1 || subcode!=1 || info!=0)
-                            fail(ERR_SB_PROTOCOL);
-                        else if (!supported_cxl(rx_data)) fail(ERR_MODE);
-                        else begin peer_cxl<=rx_data; phase<=IS_DP ? D_FIN_C : U_ADV_C; end
-                    end
-                    U_ADV_C: if (!tx_pending) begin
-                        send_packet(1,1,1,cxl_caps_i); phase<=U_WAIT_FC;
-                    end
-                    D_FIN_C: begin
-                        if (!tx_pending && !fin_c_issued) begin
-                            send_packet(1,2,1,cxl_caps_i & peer_cxl);
-                            fin_c_issued<=1;
-                        end
-                        if(tx_fire && tx_packet[4:0]==5'h1b &&
-                           tx_packet[23:16]==2 && tx_packet[39:32]==1) begin
-                            negotiated<=1; phase<=ACTIVE_ENTRY;
+                    WAIT_PHY: begin
+                        // Messages before the fresh exchange belong to a previous
+                        // activation attempt; they cannot advance this one.
+                        nop_cycle<=0;
+                        if (rdi_active) begin
+                            phase<=IS_DP ? D_ADV_A : U_WAIT_A; timer<=0;
                         end
                     end
-                    U_WAIT_FC: if (sb_valid_i) begin
-                        if (opcode!=5'h1b || code!=2 || subcode!=1 || info!=0)
-                            fail(ERR_SB_PROTOCOL);
-                        else if (!supported_cxl(rx_data) || rx_data!=(cxl_caps_i & peer_cxl))
-                            fail(ERR_MODE);
-                        else begin negotiated<=1; phase<=ACTIVE_ENTRY; end
+                    RETRAIN: begin
+                        nop_cycle<=0;
+                        if (sb_valid_i) down_or_latch();
+                        else if (down_req && !tx_pending) request_down_direct();
+                        case (rdi_state_sts_i)
+                            ST_ACTIVE: if (!nop_cycle) begin_entry(1);
+                            ST_RETRAIN: ;
+                            ST_LINKRESET: enter_down(0);
+                            ST_DISABLED: enter_down(1);
+                            default: fail(ERR_PHY);
+                        endcase
                     end
-                    ACTIVE_ENTRY: begin
+                    PM_STATE: begin
+                        if (sb_valid_i) down_or_latch();
+                        else if (down_req && !tx_pending) request_down_direct();
+                        case (rdi_state_sts_i)
+                            ST_L1,ST_L2,ST_ACTIVE: ;
+                            ST_RETRAIN: begin phase<=RETRAIN; from_pm<=1; nop_cycle<=0; end
+                            ST_RESET: if (pm_kind==ST_L2) restart(); else fail(ERR_PHY);
+                            ST_LINKRESET: enter_down(0);
+                            ST_DISABLED: enter_down(1);
+                            default: fail(ERR_PHY);
+                        endcase
+                    end
+                    ACTIVE_ENTRY: active_entry();
+                    LINKRESET,DISABLED: begin
+                        // Late responses/duplicate requests are ignored here.
                         if (sb_valid_i) begin
-                            if (opcode==5'h12 && subcode==1 && info==0 && code==3) peer_req<=1;
-                            else if (opcode==5'h12 && subcode==1 && info==0 && code==4 && req_issued)
-                                peer_rsp<=1;
-                            else fail(ERR_SB_PROTOCOL);
+                            if (a_req || a_rsp) begin
+                                if (a_req && subcode==SC_DISABLE && phase==LINKRESET) begin
+                                    phase<=DISABLED; rsp_sc<=SC_DISABLE; rsp_due<=1;
+                                end
+                            end else if (!phy_error_rsp) fail(ERR_SB_PROTOCOL);
                         end
-                        if (!tx_pending) begin
-                            if (peer_req && fdi_rx_active_sts_i && !rsp_issued) begin
-                                send_packet(0,4,1,0); rsp_issued<=1;
-                            end else if (fdi_state_req_i==ST_ACTIVE && !req_issued) begin
-                                send_packet(0,3,1,0); req_issued<=1;
-                            end
+                        if (phase==LINKRESET && upper_req_i==ST_DISABLED) phase<=DISABLED;
+                        if (rsp_due && !tx_pending) begin
+                            send_packet(0,4,rsp_sc,0); rsp_due<=0;
                         end
-                        if (req_done && rsp_done && peer_rsp && fdi_rx_active_sts_i &&
-                            fdi_state_req_i==ST_ACTIVE) phase<=RUN;
+                        case (rdi_state_sts_i)
+                            ST_RESET: if (!tx_pending && !rsp_due) restart();
+                            ST_LINKERROR: fail(ERR_PHY);
+                            default: ;
+                        endcase
                     end
-                    RUN: if (sb_valid_i) fail(ERR_SB_PROTOCOL);
-                    default: fail(ERR_SB_PROTOCOL);
+                    default: negotiate();
                 endcase
             end
         end
     end
+
+    // ---------------- Adapter LSM while RDI is Active -----------------------
+    task automatic run_phase();
+        if (phase==ACTIVE_ENTRY) active_entry();
+        else begin
+            if (phase!=RUN) aux<=0;
+            if (sb_valid_i) handle_run_message();
+            else begin
+                case (phase)
+                    RUN,PM_REQ: begin
+                        // Destructive requests wait for the FDI flit boundary.
+                        if (remote_down) begin
+                            if (boundary && !tx_pending) begin
+                                send_packet(0,4,remote_down_dis ? SC_DISABLE : SC_LINKRESET,0);
+                                enter_down(remote_down_dis);
+                            end
+                        end else if (phase==PM_REQ) begin
+                            if (timer>=TIMEOUT_CYCLES-1) fail(ERR_TIMEOUT);
+                        end else if (down_req) begin
+                            if (boundary && !tx_pending) request_down();
+                        end else if (IS_DP) begin
+                            if (dp_pm_pend) begin
+                                aux<=aux+1;
+                                if (!tx_pending && upper_req_i==dp_pm_kind && mb_tx_idle_i) begin
+                                    send_packet(0,4,dp_pm_kind==ST_L2 ? SC_L2 : SC_L1,0);
+                                    phase<=PM_STATE; pm_kind<=dp_pm_kind; dp_pm_pend<=0;
+                                end else if (!tx_pending && aux>=PM_NAK_CYCLES-1) begin
+                                    send_packet(0,4,SC_PMNAK,0); dp_pm_pend<=0;
+                                end
+                            end
+                        end else begin
+                            // UP: idle hysteresis, then PM request; >=2us after PMNAK.
+                            if (pmnak && upper_req_i==ST_ACTIVE) pmnak<=0;
+                            if ((upper_req_i==ST_L1 || upper_req_i==ST_L2) && mb_tx_idle_i) begin
+                                if (aux<(pmnak ? PM_RETRY_CYCLES : PM_HOLDOFF_CYCLES)) aux<=aux+1;
+                                else if (!tx_pending) begin
+                                    send_packet(0,3,upper_req_i==ST_L2 ? SC_L2 : SC_L1,0);
+                                    pm_kind<=upper_req_i; phase<=PM_REQ;
+                                end
+                            end else if (!pmnak) aux<=0;
+                        end
+                        if (rsp_due && !tx_pending) begin send_packet(0,4,rsp_sc,0); rsp_due<=0; end
+                    end
+                    LR_REQ,DIS_REQ: begin
+                        if (timer>=TIMEOUT_CYCLES-1) enter_down(phase==DIS_REQ);
+                        if (rsp_due && !tx_pending) begin send_packet(0,4,rsp_sc,0); rsp_due<=0; end
+                    end
+                    default: ;
+                endcase
+            end
+        end
+    endtask
+
+    task automatic handle_run_message();
+        if (!(a_req || a_rsp) || !a_info_ok) fail(ERR_SB_PROTOCOL);
+        else if (a_stall) begin end
+        else if (a_req) begin
+            case (subcode)
+                SC_ACTIVE: begin rsp_sc<=SC_ACTIVE; rsp_due<=1; end // repeated request
+                SC_L1,SC_L2: if (!IS_DP || dp_pm_pend) fail(ERR_SB_PROTOCOL);
+                    else if (phase!=RUN || remote_down) begin rsp_sc<=SC_PMNAK; rsp_due<=1; end
+                    else begin dp_pm_pend<=1; dp_pm_kind<=subcode==SC_L2 ? ST_L2 : ST_L1; aux<=0; end
+                SC_LINKRESET: if (phase==DIS_REQ) begin end      // Disabled has priority
+                    else if (phase==LR_REQ) begin send_after_down(SC_LINKRESET); enter_down(0); end
+                    else accept_down(0);
+                SC_DISABLE: if (phase inside {LR_REQ,DIS_REQ}) begin
+                        send_after_down(SC_DISABLE); enter_down(1);
+                    end else accept_down(1);
+                default: fail(ERR_SB_PROTOCOL);
+            endcase
+        end else begin
+            case (subcode)
+                SC_L1,SC_L2: if (phase==PM_REQ && subcode==(pm_kind==ST_L2 ? SC_L2 : SC_L1))
+                        phase<=PM_STATE;
+                    else fail(ERR_SB_PROTOCOL);
+                SC_PMNAK: if (phase==PM_REQ) begin phase<=RUN; pmnak<=1; aux<=0; end
+                    else fail(ERR_SB_PROTOCOL);
+                SC_LINKRESET: if (phase==LR_REQ) enter_down(0);
+                    else if (phase!=DIS_REQ) fail(ERR_SB_PROTOCOL);
+                SC_DISABLE: if (phase==DIS_REQ) enter_down(1);
+                    else fail(ERR_SB_PROTOCOL);
+                default: fail(ERR_SB_PROTOCOL);
+            endcase
+        end
+    endtask
+
+    task automatic send_after_down(input logic [7:0] sc);
+        rsp_sc<=sc; rsp_due<=1;
+    endtask
+    task automatic request_down();
+        send_packet(0,3,upper_req_i==ST_DISABLED ? SC_DISABLE : SC_LINKRESET,0);
+        phase<=upper_req_i==ST_DISABLED ? DIS_REQ : LR_REQ;
+    endtask
+    // From PM or Retrain: announce and enter; RDI coupling carries it as well.
+    task automatic request_down_direct();
+        send_packet(0,3,upper_req_i==ST_DISABLED ? SC_DISABLE : SC_LINKRESET,0);
+        enter_down(upper_req_i==ST_DISABLED);
+    endtask
+    task automatic enter_down(input bit dis);
+        phase<=dis ? DISABLED : LINKRESET;
+        remote_down<=0; dp_pm_pend<=0; retrain_pend<=0;
+    endtask
+    // Sideband while RDI is not Active: only Active-entry and destructive
+    // requests are meaningful. Late PM responses are ignored.
+    task automatic down_or_latch();
+        if (!(a_req || a_rsp) || !a_info_ok) begin
+            if (!phy_error_rsp) fail(ERR_SB_PROTOCOL);
+        end else if (a_req && subcode==SC_ACTIVE) peer_req<=1;
+        else if (a_req && (subcode==SC_L1 || subcode==SC_L2)) begin
+            if (!tx_pending) send_packet(0,4,SC_PMNAK,0);
+        end else if (a_req && subcode==SC_LINKRESET) begin
+            send_after_down(SC_LINKRESET); enter_down(0);
+        end else if (a_req && subcode==SC_DISABLE) begin
+            send_after_down(SC_DISABLE); enter_down(1);
+        end else if (a_rsp && subcode inside {SC_L1,SC_L2,SC_PMNAK,SC_ACTIVE}) begin end
+        else fail(ERR_SB_PROTOCOL);
+    endtask
+
+    task automatic active_entry();
+        if (sb_valid_i) begin
+            if (a_req && a_info_ok && subcode==SC_ACTIVE) begin
+                if (!a_stall) peer_req<=1;
+            end else if (a_rsp && a_info_ok && subcode==SC_ACTIVE && req_issued) begin
+                if (!a_stall) peer_rsp<=1;
+            end else if (a_req && info==0 && (subcode==SC_LINKRESET || subcode==SC_DISABLE)) begin
+                send_after_down(subcode); enter_down(subcode==SC_DISABLE);
+            end else if (reentry && a_rsp && subcode inside {SC_L1,SC_L2,SC_PMNAK}) begin end
+            else fail(ERR_SB_PROTOCOL);
+        end
+        if (!tx_pending) begin
+            if (peer_req && !rsp_issued) begin
+                send_packet(0,4,SC_ACTIVE,0); rsp_issued<=1;
+            end else if ((reentry || upper_req_i==ST_ACTIVE) && !req_issued) begin
+                send_packet(0,3,SC_ACTIVE,0); req_issued<=1;
+            end
+        end
+        if (req_done && rsp_done && peer_rsp) begin
+            phase<=RUN; peer_req<=0; aux<=0; pmnak<=0;
+        end
+    endtask
+
+    task automatic negotiate();
+        if (sb_valid_i && stall_expected) begin end
+        else if (sb_valid_i && cap_stall) begin end  // unrelated Stall: no effect
+        else if (sb_valid_i && (a_req || a_rsp) && (subcode==SC_LINKRESET || subcode==SC_DISABLE)) begin end
+        else if (sb_valid_i && phy_error_rsp) begin end
+        else if (sb_valid_i && !receive_expected) fail(ERR_SB_PROTOCOL);
+        else begin
+            case (phase)
+                D_ADV_A: if (!tx_pending) begin
+                    local_adv<=role_caps(adapter_caps_i & ADAPTER_IMPL_MASK,1);
+                    send_packet(1,1,0,role_caps(adapter_caps_i & ADAPTER_IMPL_MASK,1));
+                    phase<=D_WAIT_A;
+                end
+                D_WAIT_A: if (sb_valid_i) begin
+                    if (info!=0) fail(ERR_SB_PROTOCOL);
+                    else if (!adapter_adv_valid(rx_data,0) ||
+                             !adapter_fin_supported(resolve_adapter(local_adv,rx_data)))
+                        fail(ERR_MODE);
+                    else begin
+                        peer_adapter<=rx_data; fin_adapter<=resolve_adapter(local_adv,rx_data);
+                        phase<=D_FIN_A;
+                    end
+                end
+                D_FIN_A: if (!tx_pending) begin
+                    send_packet(1,2,0,fin_adapter); phase<=D_ADV_C;
+                end
+                D_ADV_C: if (!tx_pending) begin
+                    local_cxl<=cxl_caps_i & CXL_IMPL_MASK;
+                    send_packet(1,1,1,cxl_caps_i & CXL_IMPL_MASK); phase<=D_WAIT_C;
+                end
+                D_WAIT_C: if (sb_valid_i) begin
+                    if (info!=0) fail(ERR_SB_PROTOCOL);
+                    else if (!cxl_fin_supported(resolve_cxl(local_cxl,rx_data))) fail(ERR_MODE);
+                    else begin
+                        peer_cxl<=rx_data; fin_cxl<=resolve_cxl(local_cxl,rx_data);
+                        phase<=D_FIN_C;
+                    end
+                end
+                D_FIN_C: begin
+                    if (!tx_pending && !fin_c_issued) begin
+                        send_packet(1,2,1,fin_cxl); fin_c_issued<=1;
+                    end
+                    if (tx_fire && tx_packet[4:0]==5'h1b && tx_packet[23:16]==2 &&
+                        tx_packet[39:32]==1) begin
+                        negotiated<=1; begin_entry(0);
+                    end
+                end
+                U_WAIT_A: if (sb_valid_i) begin
+                    if (info!=0) fail(ERR_SB_PROTOCOL);
+                    else if (!adapter_adv_valid(rx_data,1)) fail(ERR_MODE);
+                    else begin peer_adapter<=rx_data; phase<=U_ADV_A; end
+                end
+                U_ADV_A: if (!tx_pending) begin
+                    local_adv<=role_caps(adapter_caps_i & ADAPTER_IMPL_MASK,0);
+                    send_packet(1,1,0,role_caps(adapter_caps_i & ADAPTER_IMPL_MASK,0));
+                    phase<=U_WAIT_FA;
+                end
+                U_WAIT_FA: if (sb_valid_i) begin
+                    if (info!=0) fail(ERR_SB_PROTOCOL);
+                    else if (((rx_data & (ADAPTER_FIELD_MASK | (64'h3<<21)))!=
+                              resolve_adapter(peer_adapter,local_adv)) ||
+                             !adapter_fin_supported(rx_data)) fail(ERR_MODE);
+                    else begin fin_adapter<=rx_data & (ADAPTER_FIELD_MASK | (64'h3<<21)); phase<=U_WAIT_C; end
+                end
+                U_WAIT_C: if (sb_valid_i) begin
+                    if (info!=0) fail(ERR_SB_PROTOCOL);
+                    else begin peer_cxl<=rx_data; phase<=U_ADV_C; end
+                end
+                U_ADV_C: if (!tx_pending) begin
+                    local_cxl<=cxl_caps_i & CXL_IMPL_MASK;
+                    send_packet(1,1,1,cxl_caps_i & CXL_IMPL_MASK); phase<=U_WAIT_FC;
+                end
+                U_WAIT_FC: if (sb_valid_i) begin
+                    if (info!=0) fail(ERR_SB_PROTOCOL);
+                    else if ((rx_data & CXL_FIELD_MASK)!=resolve_cxl(peer_cxl,local_cxl) ||
+                             !cxl_fin_supported(rx_data & CXL_FIELD_MASK)) fail(ERR_MODE);
+                    else begin
+                        fin_cxl<=rx_data & CXL_FIELD_MASK; negotiated<=1; begin_entry(0);
+                    end
+                end
+                default: fail(ERR_SB_PROTOCOL);
+            endcase
+        end
+    endtask
 `ifndef SYNTHESIS
     assert property (@(posedge clk) disable iff(!rst_n) credits<=2)
         else $fatal(1,"Sideband credit overflow");

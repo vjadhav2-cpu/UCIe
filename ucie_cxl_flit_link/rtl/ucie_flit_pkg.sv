@@ -7,28 +7,67 @@ package ucie_flit_pkg;
     typedef logic [127:0] sb_packet_t; // {64-bit data, 64-bit standard header}
     typedef enum logic [3:0] {
         ERR_NONE, ERR_CRC, ERR_HEADER, ERR_SB_PARITY, ERR_SB_PROTOCOL,
-        ERR_TIMEOUT, ERR_MODE, ERR_OVERFLOW, ERR_REMOTE, ERR_FRAME, ERR_PHY
+        ERR_TIMEOUT, ERR_MODE, ERR_OVERFLOW, ERR_REMOTE, ERR_FRAME, ERR_PHY,
+        ERR_ALMP, ERR_DIRECTED
     } error_t;
-    localparam logic [3:0] ST_RESET=4'h0, ST_ACTIVE=4'h1, ST_LINKERROR=4'ha;
-    // The protocol BFM supplies the broader capability profile. Only Format 4
-    // CXL.mem traffic is operational in this adapter subset; fallback is not.
-    localparam logic [63:0] ADAPTER_CAPS = 64'h8e;
-    localparam logic [63:0] CXL_CAPS = 64'h16;
 
-    function automatic flit_t tx_base(input flit_t f);
+    // State encodings shared by RDI lp_state_req/pl_state_sts, FDI, the
+    // Adapter LSM and the vLSMs (UCIe 1.0 section 8.1, NOP shares Reset's code).
+    localparam logic [3:0] ST_RESET=4'h0, ST_NOP=4'h0, ST_ACTIVE=4'h1,
+        ST_PMNAK=4'h3, ST_L1=4'h4, ST_L2=4'h8, ST_LINKRESET=4'h9,
+        ST_LINKERROR=4'ha, ST_RETRAIN=4'hb, ST_DISABLED=4'hc;
+
+    // Format 4 flit header protocol identifiers (UCIe 1.0 Table 13).
+    localparam logic [1:0] PID_NOP=2'b00, PID_IO=2'b01, PID_CM=2'b10, PID_ALMP=2'b11;
+    // Protocol-interface indices on the top level and inside the adapter.
+    localparam int P_IO=0, P_CM=1;
+
+    // Hardware-implemented capability masks. Inputs are ANDed with these
+    // before advertisement, so unimplemented engines are never advertised.
+    // Adapter: CXL 256B Flit Mode [2] and Stack0_Enable [7]; DP/UP are role bits.
+    // CXL: CXL.io [1], CXL.mem [2], CXL 2.0 capable [4] (required for CXL ports).
+    localparam logic [63:0] ADAPTER_IMPL_MASK = 64'h84;
+    localparam logic [63:0] CXL_IMPL_MASK = 64'h16;
+    localparam logic [63:0] ADAPTER_CAPS = 64'h84;
+    localparam logic [63:0] CXL_CAPS = 64'h16;
+    // AdvCap.Adapter bits that participate in resolution (Table 55 [11:0]).
+    localparam logic [63:0] ADAPTER_FIELD_MASK = 64'hfff;
+    // AdvCap.CXL bits defined for UCIe use; others are reserved or "must be 0b".
+    localparam logic [63:0] CXL_FIELD_MASK = 64'h831f;
+
+    // Transmit-side Format 4 header and adapter-owned bytes. The Protocol Layer
+    // populates the protocol identifier; for CXL.io it also owns bit 4 (DLLP
+    // payload type). Stack, reserved header bits and bytes 242..255 are the
+    // adapter's and are rewritten here. CRC bytes are inserted by the codec.
+    function automatic flit_t tx_base(input flit_t f, input logic [1:0] pid);
         flit_t result;
         result=f;
-        result[15:0]=16'h0080; // cachemem, Stack 0, no retry
-        result[2047:1936]='0; // bytes 242..255: reserved and CRC storage
-        return result;
-    endfunction
-    function automatic flit_t protocol_view(input flit_t f);
-        flit_t result;
-        result=f;
-        result[15:0]=16'h0080;
+        result[7:6]=pid;
+        result[5]=1'b0;
+        if (pid!=PID_IO) result[4]=1'b0;
+        result[3:0]='0;
+        result[15:8]='0;
         result[2047:1936]='0;
         return result;
     endfunction
+    function automatic flit_t protocol_view(input flit_t f);
+        return tx_base(f,f[7:6]);
+    endfunction
+
+    // CXL 3.0 Table 5-5/5-6 vLSM ALMP: ALMP bytes 0..3 are flit bytes 2..5.
+    function automatic logic [31:0] almp_bytes(input bit request,
+        input logic [3:0] state, input logic [3:0] vlsm_id);
+        return {4'h0,vlsm_id, request,3'b000,state, 8'h08, 8'h00};
+    endfunction
+    function automatic flit_t almp_flit(input logic [31:0] bytes);
+        flit_t f;
+        f='0;
+        f[7:6]=PID_ALMP;
+        f[47:16]=bytes;
+        return f;
+    endfunction
+    localparam logic [3:0] VLSM_IO=4'h1, VLSM_CM=4'h2;
+
     function automatic logic [63:0] role_caps(input logic [63:0] caps, input bit dp);
         logic [63:0] result;
         result=caps & ~(64'h3 << 21);
@@ -36,14 +75,40 @@ package ucie_flit_pkg;
         result[22]=!dp;
         return result;
     endfunction
-    function automatic bit supported_adapter(input logic [63:0] caps);
-        // Required: CXL256 and Stack0. Unsupported operational selections:
-        // Raw, Retry, multi-stack, Stack1, latency-optimized formats, retimer.
-        return ((caps & 64'h84)==64'h84) && ((caps & 64'hf61)==0);
+    // Received AdvCap.Adapter field validity: role, Retimer, dependencies.
+    function automatic bit adapter_adv_valid(input logic [63:0] adv, input bit from_dp);
+        bit ok;
+        ok=(adv[22:21]==(from_dp ? 2'b01 : 2'b10)) && !adv[11];
+        if (adv[6] && !(adv[7] && adv[8])) ok=0;          // Multi_Protocol
+        if ((adv[9] || adv[10]) && !adv[2]) ok=0;        // Fmt5/6 need CXL256
+        return ok;
     endfunction
-    function automatic bit supported_cxl(input logic [63:0] caps);
-        return (caps & 64'h16)==64'h16 && !caps[3];
+    // Finalized Configuration per UCIe 3.1.1.2 (computed by the DP).
+    function automatic logic [63:0] resolve_adapter(input logic [63:0] dp_adv, up_adv);
+        logic [63:0] both,fin;
+        both=dp_adv & up_adv & ADAPTER_FIELD_MASK;
+        fin='0;
+        fin[0]=both[0]; fin[1]=both[1]; fin[2]=both[2]; fin[3]=both[3];
+        fin[4]=both[4]; fin[5]=both[5]; fin[9]=both[9]; fin[10]=both[10];
+        if (both[6]) begin fin[6]=1; fin[7]=1; fin[8]=1; end
+        else if (both[7]) fin[7]=1;
+        else if (both[8]) fin[8]=1;
+        fin[21]=1;
+        return fin;
     endfunction
+    // Implemented operating profile: Format 4 (Table 16) and Stack 0 only.
+    function automatic bit adapter_fin_supported(input logic [63:0] fin);
+        return !fin[0] && fin[2] && !fin[9] && !fin[10] && !fin[5] &&
+               !fin[6] && fin[7] && !fin[8];
+    endfunction
+    function automatic logic [63:0] resolve_cxl(input logic [63:0] a,b);
+        return a & b & CXL_FIELD_MASK;
+    endfunction
+    // Table 15 note 1: CXL.io must be enabled when CXL 256B Flit Mode is used.
+    function automatic bit cxl_fin_supported(input logic [63:0] fin);
+        return fin[1] && !fin[0];
+    endfunction
+
     function automatic sb_packet_t sb_message(
         input bit with_data, input logic [7:0] code, subcode,
         input logic [15:0] info, input logic [63:0] data,
