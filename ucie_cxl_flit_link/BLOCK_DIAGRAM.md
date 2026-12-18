@@ -48,7 +48,8 @@ bundle that stands in for the PHY-originated RDI link-management handshakes
 share `clk` and active-low `rst_n`.
 
 Mainband carries CXL.io flits, CXL.cachemem flits, and ARB/MUX Link Management
-Packets (ALMPs), all in UCIe Format 4. Sideband carries capability exchange,
+Packets (ALMPs), in UCIe Format 4 (256B) or, after a 68B negotiation, Format 2.
+Sideband carries capability exchange,
 `LinkMgmt.Adapter0.*` state messages, and `LinkMgmt.RDI.*.LinkError`.
 
 ## 2. Inside one adapter: data path
@@ -120,6 +121,37 @@ The codec instance contains four CRC generators:
   |                             +--> PID / Stack check, protocol view|
   +-----------------------------------------------------------------+
 ```
+
+### 68B mode (Format 2)
+
+The diagram above shows 256B mode. When negotiation selects Format 2, the same
+queues and arbiter are used, and these blocks replace `u_codec` and the
+four-beat serializer and assembler:
+
+```text
+  arbiter (one 64B payload per grant)
+       |
+       v
+  +---------------------------------------------------------------+
+  | u_tx68 : ucie_flit68_tx                                        |
+  | {header 2B, payload 64B, CRC 2B} --> shift by carry_len --> OR |
+  |                     carry (tail of previous flit) -------------^
+  | no flit ready: PDS header + zero padding, then 2 zero beats    |
+  +-------------------------------+-------------------------------+
+                                  v  RDI TX: packed 64B beats
+
+                                  ^  RDI RX: packed 64B beats
+  +-------------------------------+-------------------------------+
+  | u_rx68 : ucie_flit68_rx                                        |
+  | held bytes + new beat --> first 68B: CRC, Stack, PID, payload  |
+  | next header is a PDS: drop padding, consume 2 zero beats       |
+  +-------------------------------+-------------------------------+
+                                  v
+       same PID demultiplexer, RX queues and ALMP path as 256B mode
+```
+
+Each 68B flit is one FDI beat and uses the low 64 bytes of a queue entry. Each
+block contains one `ucie_crc_gen`.
 
 ## 3. Inside one adapter: control
 
@@ -208,6 +240,8 @@ ucie_cxl_flit_link_top
     |   +-- gen_tx[1].u_txq : ucie_sync_fifo  (cachemem TX, 2048 bits x 4)
     |   +-- u_codec  : ucie_flit_codec
     |   |   +-- u_tx0, u_tx1, u_rx0, u_rx1 : ucie_crc_gen
+    |   +-- u_tx68   : ucie_flit68_tx  (u_crc : ucie_crc_gen)
+    |   +-- u_rx68   : ucie_flit68_rx  (u_crc : ucie_crc_gen)
     |   +-- gen_rx[0].u_rxq : ucie_sync_fifo  (CXL.io RX, 2048 bits x 4)
     |   +-- gen_rx[1].u_rxq : ucie_sync_fifo  (cachemem RX, 2048 bits x 4)
     +-- u_phy        : ucie_phy_model
@@ -217,9 +251,10 @@ ucie_cxl_flit_link_top
 ```
 
 In total there are **ten FIFO instances** (four TX, four RX, two sideband) and
-two codec instances containing eight CRC generators. `ucie_flit_pkg.sv` is a
+twelve CRC generators: eight in the two Format 4 codecs and four in the 68B
+packers and unpackers. `ucie_flit_pkg.sv` is a
 package of shared types and functions. The link-level testbenches
-(`tb_capability`, `tb_state`, `tb_arbmux`, `tb_almp`, `tb_cxl_link`) include
+(`tb_capability`, `tb_state`, `tb_arbmux`, `tb_almp`, `tb_cxl_link`, `tb_flit68`) include
 `tb/link_harness.svh`, which instantiates the top as `dut`.
 
 ## RTL navigation
@@ -231,6 +266,7 @@ package of shared types and functions. The link-level testbenches
 | vLSMs, ALMPs, FDI handshakes | [ucie_arbmux.sv](rtl/ucie_arbmux.sv) |
 | Capability exchange, Adapter LSM, errors | [ucie_adapter_ctrl.sv](rtl/ucie_adapter_ctrl.sv) |
 | Formatting and CRC checks | [ucie_flit_codec.sv](rtl/ucie_flit_codec.sv) |
+| 68B packer and unpacker | [ucie_flit68_tx.sv](rtl/ucie_flit68_tx.sv), [ucie_flit68_rx.sv](rtl/ucie_flit68_rx.sv) |
 | CRC calculation | [ucie_crc_gen.sv](rtl/ucie_crc_gen.sv) |
 | FIFO implementation, reused for all ten queues | [ucie_sync_fifo.v](rtl/ucie_sync_fifo.v) |
 | PHY model | [ucie_phy_model.sv](rtl/ucie_phy_model.sv) |

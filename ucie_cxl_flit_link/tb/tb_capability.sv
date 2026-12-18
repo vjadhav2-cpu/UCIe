@@ -1,5 +1,6 @@
 `timescale 1ns/1ps
 // Capability negotiation suite: CAP-01..CAP-16 of ADAPTER_TEST_PLAN.md.
+// Both formats are advertised (bits 2:1); 256B is preferred when common.
 // The normal peer is the other RTL adapter. For field-level and malformed
 // cases a sideband peer BFM replaces it: the real peer's sideband output is
 // dropped and the BFM injects checked messages at the endpoint under test.
@@ -7,7 +8,7 @@
 // the DUT's resolve functions.
 module tb_capability;
 `include "link_harness.svh"
-localparam logic [63:0] UP_BASE=64'h400084, DP_BASE=64'h200084;
+localparam logic [63:0] UP_BASE=64'h400086, DP_BASE=64'h200086;
 int sb_rd[2];
 int n_accept=0,n_reject=0;
 
@@ -68,7 +69,7 @@ task automatic dp_with_up_bfm(input logic [63:0] up_adv,input logic [63:0] up_cx
     accepted=ok;
     if (!ok) begin expect_fail(0,ERR_MODE); return; end
     expect_msg(0,1,2,0,d);
-    assert(d==ref_pack(rf) && !d[5] && !d[8] && d[2] && d[7])
+    assert(d==ref_pack(rf) && !d[5] && !d[8] && (d[2] || d[1]) && d[7])
         else $fatal(1,"%s: FinCap.Adapter %h expected %h",case_name,d,ref_pack(rf));
     n_accept++;
     if (!full) return;
@@ -141,7 +142,7 @@ initial begin
         bit acc_ok;
         v.push_back('{"retry",UP_BASE|64'h20});
         v.push_back('{"raw",UP_BASE|64'h1});
-        v.push_back('{"68B",UP_BASE|64'h2});
+        v.push_back('{"256B_only",UP_BASE&~64'h2});
         v.push_back('{"pcie_flit",UP_BASE|64'h8});
         v.push_back('{"streaming",UP_BASE|64'h10});
         v.push_back('{"fmt5",UP_BASE|64'h200});
@@ -156,7 +157,9 @@ initial begin
         v.push_back('{"wrong_role_dp",(UP_BASE&~(64'h1<<22))|(64'h1<<21)});
         v.push_back('{"no_role",UP_BASE&~(64'h1<<22)});
         v.push_back('{"streaming_only",64'h400090});
-        v.push_back('{"no_cxl256",UP_BASE&~64'h4});
+        v.push_back('{"68B_only",UP_BASE&~64'h4});
+        v.push_back('{"no_cxl_flit_mode",UP_BASE&~64'h6});
+        v.push_back('{"pcie256_without_cxl256",(UP_BASE&~64'h4)|64'h8});
         v.push_back('{"credits_field",UP_BASE|(64'h1ff<<12)});
         foreach (v[i]) begin
             start_case($sformatf("CAP-07_DP_rx_%s",v[i].name),0); sb_restart();
@@ -199,15 +202,24 @@ initial begin
     end
     // ---------------- CAP-04 CXL 256B removed -----------------------------------
     for (int e=0;e<2;e++) begin
-        start_case($sformatf("CAP-04_no_CXL256_at_%s",e!=0 ? "UP":"DP"),0);
+        start_case($sformatf("CAP-04_no_CXL256_at_%s_falls_back_to_68B",e!=0 ? "UP":"DP"),0);
         adapter_caps_i[e][2]=0;
+        bring_up();
+        assert(is68(0) && is68(1) && fin_adapter_o[0]==64'h200082 && fin_adapter_o[1]==64'h200082)
+            else $fatal(1,"CAP-04 Format 2 not selected");
+        for (int x=0;x<2;x++) for (int p=0;p<2;p++) queue_flits(x,p,32);
+        finish_good();
+    end
+    for (int e=0;e<2;e++) begin
+        start_case($sformatf("CAP-04_no_flit_format_at_%s",e!=0 ? "UP":"DP"),0);
+        adapter_caps_i[e][2:1]=0;
         for (int x=0;x<2;x++) for (int p=0;p<2;p++) queue_flits(x,p,2);
         assert(ref_format(ref_fincap_adapter(ref_advertise(adapter_caps_i[0],1),
                ref_advertise(adapter_caps_i[1],0)),64'h16)==FMT_NONE) else $fatal(1,"reference fallback");
         expect_fail(0,ERR_MODE);
         assert(acc[0][0]+acc[0][1]+acc[1][0]+acc[1][1]==0) else $fatal(1,"CAP-04 accepted traffic");
         for (int x=0;x<2;x++) for (int p=0;p<2;p++) src_q[x][p].delete();
-        pass_case("no implemented fallback: incompatible");
+        pass_case("no common flit format: incompatible");
     end
     // ---------------- CAP-05 invalid CXL profiles --------------------------------
     for (int k=0;k<2;k++) begin
@@ -282,7 +294,7 @@ initial begin
         // DP-side check of a finalization it computes: never one outside the advertisements.
         start_case("CAP-08_DP_fin_subset",0); sb_restart();
         begin bit a; dp_with_up_bfm(UP_BASE|64'h77b,64'h1f,1,a);
-            assert(a && (fin_adapter_o[0] & ~(64'h84|(64'h1<<21)))==0 && fin_cxl_o[0]==64'h16)
+            assert(a && (fin_adapter_o[0] & ~(64'h86|(64'h1<<21)))==0 && fin_cxl_o[0]==64'h16)
                 else $fatal(1,"CAP-08 DP finalization %h %h",fin_adapter_o[0],fin_cxl_o[0]);
         end
         bring_up(); finish_good();
@@ -521,11 +533,15 @@ initial begin
         bring_up();
         for (int e=0;e<2;e++) for (int p=0;p<2;p++) queue_flits(e,p,8);
         finish_good();
-        start_case("CAP-16_68B_only_peer",0); sb_restart();
+        start_case("CAP-16_68B_only_peer_resolves_Format2",0); sb_restart();
+        adapter_caps_i[1]=64'h82;
         dp_with_up_bfm(64'h400082,64'h16,1,a);
-        assert(!a && ref_format(ref_fincap_adapter(ref_unpack(64'h200082),ref_unpack(64'h400082)),64'h16)==FMT2_68B)
-            else $fatal(1,"CAP-16 reference");
-        pass_case("BLOCKED: a 68B-only CXL peer would resolve to Format 2, which is not implemented");
+        assert(a && ref_format(ref_unpack(fin_adapter_o[0]),fin_cxl_o[0])==FMT2_68B)
+            else $fatal(1,"CAP-16 Format 2 not selected");
+        bring_up();
+        assert(is68(0) && is68(1)) else $fatal(1,"CAP-16 Format 2 not active");
+        for (int e=0;e<2;e++) for (int p=0;p<2;p++) queue_flits(e,p,64);
+        finish_good();
     end
     print_coverage("capability");
     $display("CAPABILITY SUMMARY: %0d cases passed (%0d accepted / %0d rejected profiles)",cases,n_accept,n_reject);

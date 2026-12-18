@@ -1,9 +1,10 @@
 # Test results
 
-Validation date: 2026-12-10. Simulator: Verilator 5.055 devel, `--assert`
+Validation date: 2026-12-18. Simulator: Verilator 5.055 devel, `--assert`
 enabled, fatal-on-warning retained. Plan: [ADAPTER_TEST_PLAN.md](ADAPTER_TEST_PLAN.md).
 
-**Tested digital profile:** UCIe 1.0 Standard 256-byte Format 4, CXL 256B, CRC
+**Tested digital profile:** UCIe 1.0 Standard 256-byte Format 4 (CXL 256B) and
+68-byte Format 2 (CXL 68B), CRC
 enabled, retry disabled, Stack 0 only, CXL.io and CXL.cachemem interfaces (CXL.mem
 traffic on cachemem), endpoint A = DP and B = UP, 512-bit beats, four-entry flit
 FIFOs per protocol and direction, two-clock mainband latency, common clock and
@@ -15,20 +16,21 @@ LinkError residency similarly reduced).
 
 | Validation | Result |
 | --- | --- |
-| Fixtures (`--check`) | 512 CXL.mem, 512 CXL.io, and 20 ALMP frames independently decoded; golden wire frames match. |
+| Fixtures (`--check`) | 512 CXL.mem, 512 CXL.io, and 20 ALMP frames, 1,024 68B flits, and 113 packed 68B beats independently decoded; golden wire data match. |
 | Codec/CRC unit suite | 7 cases passed. |
 | Sideband transport unit suite | 3 cases passed. |
-| Capability suite (CAP-01..16) | 88 cases passed: 18 peer profiles accepted, 34 rejected, plus FinCap/message/timeout/reset cases. |
+| Capability suite (CAP-01..16) | 92 cases passed: 21 peer profiles accepted, 33 rejected, plus FinCap/message/timeout/reset cases. |
 | State suite (LSM-01..15) | 59 cases passed. |
 | Arbitration suite (ARB-01..11) | 43 cases passed. |
 | ALMP suite (ALMP-01..12) | 34 cases passed. |
 | Link suite, seeds 1, 7, 42, 2026 | 49 cases passed per seed (41 original + E2E-01..08). |
+| 68B suite (F68-01..12), seeds 1, 7, 42, 2026 | 95 cases passed per seed. |
 | RTL lint | Passed without warnings. |
 | Waveform run (`make trace`, link seed 1) | 49 cases passed; `build/cxl_flit_link.vcd` generated. |
 | Reused FIFO and CRC generator | Byte-for-byte identical to the original repository files. |
 
-`make test` completed with exit status 0 in about 3 minutes 20 seconds: **430
-passing case executions** (7 + 3 + 88 + 59 + 43 + 34 + 4 × 49). No assertion
+`make test` completed with exit status 0 with **814
+passing case executions** (7 + 3 + 92 + 59 + 43 + 34 + 4 × 49 + 4 × 95). No assertion
 failed and no watchdog expired.
 
 ## Plan traceability
@@ -37,8 +39,8 @@ failed and no watchdog expired.
 | --- | --- | --- |
 | CAP-01 | `CAP-01_target_profile` | Full profile, traffic on both protocols both ways. |
 | CAP-02 | `CAP-02_DP_sideband_late`, `CAP-02_DP_PHY_late` | Late readiness at either side. |
-| CAP-03, CAP-07 | 25 `CAP-07_*` peer-advertisement cases at DP and UP | Reference model `ref_adv_acceptable` predicts accept/reject; extra one-sided bits ignored; retimer, wrong/no role, Stack 1 only, multi-protocol with one stack, Format 5/6 without CXL 256B, streaming-only rejected with `ERR_MODE`. |
-| CAP-04 | `CAP-04_no_CXL256_at_DP/UP` | No implemented fallback, so the result is incompatible (`ERR_MODE`) with no traffic. |
+| CAP-03, CAP-07 | 26 `CAP-07_*` peer-advertisement cases at DP and UP | Reference model `ref_adv_acceptable` predicts accept/reject; extra one-sided bits ignored; retimer, wrong/no role, Stack 1 only, multi-protocol with one stack, Format 5/6 without CXL 256B, streaming-only rejected with `ERR_MODE`. |
+| CAP-04 | `CAP-04_no_CXL256_at_DP/UP_falls_back_to_68B`, `CAP-04_no_flit_format_at_DP/UP` | One side without 256B: Format 2 with traffic. Neither format common: `ERR_MODE`, no traffic. |
 | CAP-05, CAP-06 | `CAP-05_*`, `CAP-06_*` | CXL.io required; CXL.mem enabled only when common; CXL.cache never advertised. |
 | CAP-08 | 9 `CAP-08_*_fin_*` cases | Invalid FinCap content detected by the UP; DP FinCap is a subset. |
 | CAP-09 | 12 `CAP-09_*` cases | Malformed routing/opcode/subcode/info, out-of-order and duplicate exchange messages; repeated Req.Active in Active; unsolicited PM response. |
@@ -48,7 +50,7 @@ failed and no watchdog expired.
 | CAP-13 | 14 `CAP-13_*reset_after_N_messages` | Common reset and PHY reset after every message count. |
 | CAP-14 | `CAP-14_change_after_commit_then_L2_reset` | Profile change takes effect only after L2/Reset renegotiation. |
 | CAP-15 | `CAP-15_on_wire_advertisement_used` | Resolution uses the advertisement as received. |
-| CAP-16 | `CAP-16_Format5_6_peer_resolves_Format4`, `CAP-16_68B_only_peer` | **Blocked claim** — see below. |
+| CAP-16 | `CAP-16_Format5_6_peer_resolves_Format4`, `CAP-16_68B_only_peer_resolves_Format2` | Previously blocked; see below. |
 | LSM-01 | 2 cases | Readiness hierarchy; cachemem waits for CXL.io. |
 | LSM-02, LSM-03 | 8 cases | Adapter- and PHY-initiated Retrain from A and B, drained and under traffic; all work preserved. |
 | LSM-04 | 8 `LSM-04_PHY_loss_{TX,RX}_beat_0..3` | Abrupt loss at each beat; uncertain work bounded. |
@@ -80,6 +82,7 @@ failed and no watchdog expired.
 | ALMP-10 | 3 cases | Retrain during exchange; LinkReset discards pending exchange; reset with ALMP in flight. |
 | ALMP-11 | `ALMP-11_wake_under_saturation` | cachemem wake completed in 28 cycles under saturated CXL.io. |
 | ALMP-12 | 2 cases | ALMP-shaped bytes in CXL.io payload and sideband are not interpreted as ALMPs. |
+| F68-01..12 | 95 cases in each 68B seed | See [68B flit mode](#68b-flit-mode-format-2). |
 | E2E-01..08 | 8 cases in each link seed | See below. |
 
 Arbitration fairness (ARB-04, both protocols eligible, grants over 96-flit
@@ -109,6 +112,40 @@ was within `weight[other]`.
 | 2026 | 293, 302, 298, 305 | 62 | 3 / 5 / 3 / 3 |
 
 Each stream exceeds the plan's 256-flit target in every seed.
+
+## 68B flit mode (Format 2)
+
+| ID | Cases | What is checked |
+| --- | --- | --- |
+| F68-01 | 2 | Packer and unpacker alone against Python golden beats, for bursts of 1, 2, 15, 16, 17, and 40 flits, with and without stalls. Every single-bit error in a flit and all three two-bit false PDS patterns are detected. |
+| F68-02 | 4 | Format 2 selected when A, B, or both lack 256B; CXL.io-only link. |
+| F68-03 | 4 | One flit uses exactly the four beats of UCIe Figure 28, per direction and protocol. |
+| F68-04 | 4 | 256 flits each way use exactly 275 beats (272 data + PDS and two zero beats), so there are no bubbles; both protocols; random gaps and stalls; full queues. |
+| F68-05 | 1 | 3:1 weights give 30 and 10 grants in 40. |
+| F68-06 | 20 | RDI stall at each beat of a 16-flit burst, including the flush beat, PDS, and zero beats, with new work arriving during the stall. |
+| F68-07 | 20 | One bit flipped at each of 18 stream positions, then in the PDS padding and a zero beat; detection, peer LinkError, and recovery with traffic. |
+| F68-08 | 8 | PDS with two of three bits accepted; NOP dropped; reserved bits ignored; Stack 1, malformed ALMP, and inactive protocol rejected. |
+| F68-09 | 20 | LinkError at each beat of a burst; lost flits accounted; recovery. |
+| F68-10 | 10 | Retrain, L1, L2, LinkReset, and Disabled; the stream is always closed first. |
+| F68-11 | 1 | Format changes 68B → 256B → 68B through LinkReset, and never through Retrain. |
+| F68-12 | 1 | Seeded mixed traffic and transitions, same scenario as E2E-08. |
+
+| Seed | F68-12 accepted per stream (io A→B, io B→A, cm A→B, cm B→A) | Flushed | Transitions (retrain / PM / LinkReset / Disabled) |
+| --- | --- | --- | --- |
+| 1 | 312, 347, 339, 336 | 52 | 4 / 4 / 3 / 4 |
+| 7 | 319, 338, 318, 339 | 85 | 1 / 4 / 5 / 7 |
+| 42 | 358, 387, 362, 356 | 46 | 9 / 2 / 2 / 3 |
+| 2026 | 367, 364, 359, 345 | 37 | 5 / 4 / 2 / 4 |
+
+The wire monitor decodes the packed stream itself and compares every flit with
+the reference model. It also fails if padding is nonzero, a stream is left open
+while RDI can accept data, or a graceful transition cuts a stream.
+
+**Seeded bugs.** Seven deliberate RTL bugs were tried one at a time in a scratch
+copy, and the 68B suite failed on all seven: header left out of the CRC, one zero
+beat instead of two, stalled PDS not held, zero-beat check removed, stall
+acknowledged with an open stream, aborted flit tail not counted, and PDS
+requiring all three bits.
 
 ## Accounting and assertions
 
@@ -144,16 +181,21 @@ Retrain from the protocol side (vLSM Retrain is reported, not requested);
 Disabled→LinkError (not exercised);
 L0p and retry states (not implemented).
 
-## CAP-16: blocked completeness claim
+## CAP-16: fallback obligation
 
-A CXL peer advertising only 68B flits would resolve to Format 2. Format 2 is not
-implemented, so `CAP-16_68B_only_peer` records the outcome (incompatible,
-`ERR_MODE`) and marks the claim **BLOCKED**. Per the plan, this means the design
-must not be described as fully interoperable; it supports the Format 4 profile
-only. `CAP-16_Format5_6_peer_resolves_Format4` passes: a peer advertising
+A CXL peer advertising only 68B flits now resolves to Format 2 and runs 64 flits
+per stream, so this item is no longer blocked. It was tested between two copies
+of this adapter, not against third-party RTL, so it is not an interoperability
+result with other vendors.
+`CAP-16_Format5_6_peer_resolves_Format4` passes: a peer advertising
 Formats 5/6 with CXL 256B resolves to Format 4 and runs traffic.
 
 ## Changed expectations from the previous report
+
+Adding Format 2 changed these expectations: the codec sideband check is now
+`0x200086` (`ADAPTER_IMPL_MASK=0x86`), and `unsupported_adapter_mode`, E2E-07, and
+`CAP-04_no_flit_format_*` remove both flit formats, because removing only 256B now
+falls back to 68B. The table lists the earlier changes.
 
 | Previous | Now | Reason |
 | --- | --- | --- |
@@ -167,6 +209,9 @@ Formats 5/6 with CXL 256B resolves to Format 4 and runs traffic.
 
 ## RTL issues found and fixed during verification
 
+- `fdi_pl_protocol_flitfmt_o` followed the cleared negotiation result one clock
+  before `pl_protocol_vld` dropped, so a 68B link briefly reported 256B; the
+  format is now held.
 - PHY forgot the protocol's NOP request across power removal, so a powered-off
   link could not restart (`PHY_not_ready`).
 - ARB/MUX did not capture a NOP exit request during propagated LinkReset or
@@ -196,7 +241,8 @@ Logs are written under `build/` (see the [README](README.md) for the list).
 
 These results verify the tested digital profile above. They do not claim retry
 or replay support, physical 8 GT/s (or any) line rate, complete CXL
-transactions or devices, 68B/Format 2 fallback, or CXL/UCIe conformance.
+transactions or devices, valid CXL 2.0 68B payload contents, or CXL/UCIe
+conformance.
 
 ## Reused source fingerprints
 

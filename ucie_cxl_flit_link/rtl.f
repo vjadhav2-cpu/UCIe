@@ -2,6 +2,8 @@ rtl/ucie_flit_pkg.sv
 rtl/ucie_sync_fifo.v
 rtl/ucie_crc_gen.sv
 rtl/ucie_flit_codec.sv
+rtl/ucie_flit68_tx.sv
+rtl/ucie_flit68_rx.sv
 rtl/ucie_adapter_datapath.sv
 rtl/ucie_adapter_ctrl.sv
 rtl/ucie_arbmux.sv

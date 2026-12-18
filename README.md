@@ -13,7 +13,7 @@ The two link projects have independent source lists, Makefiles, and self-checkin
 | Area | What is available | Scope |
 | --- | --- | --- |
 | [Raw streaming link](ucie_raw_link/README.md) | Bidirectional 512-bit payload transport, TX/RX FIFOs, elastic channels, ready/valid flow control, and startup gating. | Opaque payloads with no headers, CRC, or retry; an ideal digital channel. |
-| [CXL flit link](ucie_cxl_flit_link/README.md) | UCIe 1.0 Standard 256-byte Format 4, CRC generation/checking, capability exchange, activation, sideband packet transport, and sticky error handling. | Selected FDI/RDI behavior with CXL.mem fixtures and modeled PHYs; retry is disabled. |
+| [CXL flit link](ucie_cxl_flit_link/README.md) | UCIe 1.0 Standard 256-byte Format 4 with 68-byte Format 2 fallback, CRC generation/checking, capability exchange, activation, sideband packet transport, and sticky error handling. | Selected FDI/RDI behavior with CXL.mem fixtures and modeled PHYs; retry is disabled. |
 | Original switch and receive blocks | Routing table, round-robin arbitration, crossbar, FIFOs, parser, CRC, error, retry, and reorder source files. | Separate source blocks; the link regressions do not establish integrated switch operation. |
 | [Adapter CSR blocks](adapter_csr_block/) | Configuration, status, link-state, and error registers. | Separate register-block sources; these are not connected to the two link simulations. |
 | [Learning resources](#documentation-and-design-references) | Beginner guide, illustrated walkthroughs, diagrams, PDFs, and a module reference. | Includes both implemented behavior and broader architectural plans. |
@@ -116,7 +116,7 @@ The checked-in reports record the following completed regressions. The commands 
 | Project | Recorded validation | Report |
 | --- | --- | --- |
 | Raw link | 4 FIFO cases and 14 link cases for each of four seeds; 60 case executions, plus lint and a separate waveform run. | [Results — December 1, 2026](ucie_raw_link/TEST_RESULTS.md) |
-| CXL flit link | 5 codec/CRC cases, 3 sideband cases, and 41 link cases for each of four seeds; 172 case executions, plus fixture verification, lint, and a separate waveform run. | [Results — December 2, 2026](ucie_cxl_flit_link/TEST_RESULTS.md) |
+| CXL flit link | Codec, sideband, capability, link-state, arbitration, and ALMP suites, plus link and 68B suites for each of four seeds; 814 case executions, plus fixture verification, lint, and a separate waveform run. | [Results — December 18, 2026](ucie_cxl_flit_link/TEST_RESULTS.md) |
 
 Tests use assertions and scoreboards to compare accepted traffic against received data. CXL negative tests also check CRC failures, sideband parity, unsupported messages, startup timeouts, PHY loss, and reset at partial-flit boundaries.
 

@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
-// CXL ARB/MUX control for UCIe Format 4 (CXL 256B Flit Mode rules, CXL 3.0
-// chapter 5): one vLSM per protocol interface (index 0 = CXL.io, 1 =
+// CXL ARB/MUX control for UCIe Formats 2 and 4 (CXL 256B Flit Mode ALMP rules
+// for both, per UCIe 1.0 section 3.5; CXL 3.0 chapter 5): one vLSM per protocol interface (index 0 = CXL.io, 1 =
 // CXL.cachemem), ALMP generation and checking, FDI state/handshake signals,
 // and the resolved request to the Adapter LSM.
 //

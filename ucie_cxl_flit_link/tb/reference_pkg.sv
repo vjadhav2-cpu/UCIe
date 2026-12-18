@@ -51,6 +51,20 @@ package reference_pkg;
         return reference_protocol_pid(data_i,2'b10);
     endfunction
 
+    // ---------------- Format 2, 68B flit (UCIe 3.2.2, Table 11) ---------------
+    // Byte-wise: header 0..1, payload 2..65, CRC 66..67 over bytes 0..65.
+    function automatic logic [543:0] ref_format68(input logic [511:0] payload,
+                                                  input logic [1:0] pid);
+        logic [543:0] v;
+        logic [1023:0] covered;
+        v='0; covered='0;
+        v[7:6]=pid;
+        for (int b=0;b<64;b++) v[(b+2)*8+:8]=payload[b*8+:8];
+        for (int b=0;b<66;b++) covered[b*8+:8]=v[b*8+:8];
+        v[66*8+:16]=reference_crc(covered);
+        return v;
+    endfunction
+
     // ---------------- ALMP (CXL 3.0 Tables 5-5, 5-6) -------------------------
     typedef struct packed {
         logic request;       // 1 = Request ALMP, 0 = Status ALMP
@@ -152,10 +166,10 @@ package reference_pkg;
         if (f.streaming) return PROT_STREAMING;
         return PROT_NONE;
     endfunction
-    // Declared operating profile (ADAPTER_TEST_PLAN contract): CXL, Format 4,
-    // Stack 0 only, retry disabled. Everything else is not implemented.
+    // Declared operating profile (ADAPTER_TEST_PLAN contract): CXL, Format 4
+    // or Format 2, Stack 0 only, retry disabled. Everything else is not implemented.
     function automatic bit ref_profile_ok(input adapter_caps_t f, input logic [63:0] cxl);
-        return ref_format(f,cxl)==FMT4_CXL256 && ref_protocol(f,cxl)==PROT_CXL &&
+        return (ref_format(f,cxl)==FMT4_CXL256 || ref_format(f,cxl)==FMT2_68B) && ref_protocol(f,cxl)==PROT_CXL &&
                f.stack0 && !f.stack1 && !f.multi && !f.retry;
     endfunction
     // Local advertisement contract: only implemented engines are advertised.
@@ -163,6 +177,7 @@ package reference_pkg;
         adapter_caps_t c,l;
         l=ref_unpack(local_caps);
         c='0;
+        c.b68=l.b68;
         c.cxl256=l.cxl256;
         c.stack0=l.stack0;
         c.dp=dp; c.up=!dp;

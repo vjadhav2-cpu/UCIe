@@ -24,11 +24,12 @@ package ucie_flit_pkg;
 
     // Hardware-implemented capability masks. Inputs are ANDed with these
     // before advertisement, so unimplemented engines are never advertised.
-    // Adapter: CXL 256B Flit Mode [2] and Stack0_Enable [7]; DP/UP are role bits.
+    // Adapter: 68B Flit Mode [1], CXL 256B Flit Mode [2] and Stack0_Enable [7];
+    // DP/UP are role bits.
     // CXL: CXL.io [1], CXL.mem [2], CXL 2.0 capable [4] (required for CXL ports).
-    localparam logic [63:0] ADAPTER_IMPL_MASK = 64'h84;
+    localparam logic [63:0] ADAPTER_IMPL_MASK = 64'h86;
     localparam logic [63:0] CXL_IMPL_MASK = 64'h16;
-    localparam logic [63:0] ADAPTER_CAPS = 64'h84;
+    localparam logic [63:0] ADAPTER_CAPS = 64'h86;
     localparam logic [63:0] CXL_CAPS = 64'h16;
     // AdvCap.Adapter bits that participate in resolution (Table 55 [11:0]).
     localparam logic [63:0] ADAPTER_FIELD_MASK = 64'hfff;
@@ -52,6 +53,17 @@ package ucie_flit_pkg;
     endfunction
     function automatic flit_t protocol_view(input flit_t f);
         return tx_base(f,f[7:6]);
+    endfunction
+
+    // Format 2 (68B) Flit Header without Retry, Table 11; bits [15:8] = byte 1.
+    // The PDS header sets byte 0 bit 4 and byte 1 bits 7 and 6 (section 3.2.2).
+    localparam logic [15:0] PDS_HEADER=16'hc010;
+    localparam logic [3:0] FMT_CXL68=4'b0010, FMT_CXL256=4'b0100; // pl_protocol_flitfmt
+    function automatic logic [15:0] flit68_header(input logic [1:0] pid);
+        return {8'h00,pid,6'b0};
+    endfunction
+    function automatic bit is_pds(input logic [15:0] h);
+        return (h[4] && h[15]) || (h[4] && h[14]) || (h[15] && h[14]);
     endfunction
 
     // CXL 3.0 Table 5-5/5-6 vLSM ALMP: ALMP bytes 0..3 are flit bytes 2..5.
@@ -96,9 +108,15 @@ package ucie_flit_pkg;
         fin[21]=1;
         return fin;
     endfunction
-    // Implemented operating profile: Format 4 (Table 16) and Stack 0 only.
+    // Implemented operating profile: Format 4, or Format 2 when CXL 256B Flit
+    // Mode is not common (Table 16), on Stack 0 only.
+    // Table 16: 68B flits are used only if neither 256B mode was finalized.
+    // (Format 7 needs CXL 68B-Enhanced Flit Mode, which is never advertised.)
+    function automatic bit flit68_selected(input logic [63:0] fin);
+        return !fin[0] && fin[1] && !fin[2] && !fin[3];
+    endfunction
     function automatic bit adapter_fin_supported(input logic [63:0] fin);
-        return !fin[0] && fin[2] && !fin[9] && !fin[10] && !fin[5] &&
+        return !fin[0] && (fin[2] || flit68_selected(fin)) && !fin[9] && !fin[10] && !fin[5] &&
                !fin[6] && fin[7] && !fin[8];
     endfunction
     function automatic logic [63:0] resolve_cxl(input logic [63:0] a,b);

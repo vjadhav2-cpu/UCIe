@@ -4,11 +4,11 @@ SEEDS ?= 1 7 42 2026
 RTL := $(wildcard rtl/*.sv) rtl/ucie_sync_fifo.v
 FLAGS := --binary --timing --assert --trace -j $(JOBS)
 .PHONY: test test-codec test-link test-sideband test-capability test-state test-arbmux test-almp \
-	fixtures lint trace clean
+	test-flit68 fixtures lint trace clean
 HARNESS := tb/reference_pkg.sv tb/link_harness.svh
 SUITES := capability state arbmux almp
 
-test: fixtures test-codec test-sideband test-capability test-state test-arbmux test-almp test-link
+test: fixtures test-codec test-sideband test-capability test-state test-arbmux test-almp test-link test-flit68
 fixtures:
 	python3 tools/generate_fixtures.py --check
 
@@ -32,6 +32,15 @@ build/sideband/Vtb_sideband: $(RTL) rtl.f tb/tb_sideband.sv
 	$(VERILATOR) $(FLAGS) --top-module tb_sideband --Mdir build/sideband -f rtl.f tb/tb_sideband.sv
 test-sideband: build/sideband/Vtb_sideband
 	@set -eu; $< > build/sideband.log 2>&1 || { cat build/sideband.log; exit 1; }; cat build/sideband.log
+
+build/flit68/Vtb_flit68: $(RTL) rtl.f $(HARNESS) tb/tb_flit68.sv
+	@mkdir -p build/flit68
+	$(VERILATOR) $(FLAGS) -Itb --top-module tb_flit68 --Mdir build/flit68 -f rtl.f tb/reference_pkg.sv tb/tb_flit68.sv
+test-flit68: build/flit68/Vtb_flit68
+	@set -eu; for seed in $(SEEDS); do \
+		$< +SEED=$$seed > build/flit68_seed_$$seed.log 2>&1 || { cat build/flit68_seed_$$seed.log; exit 1; }; \
+		cat build/flit68_seed_$$seed.log; \
+	done
 
 # Directed link-level suites (ADAPTER_TEST_PLAN.md CAP/LSM/ARB/ALMP).
 define SUITE_RULES

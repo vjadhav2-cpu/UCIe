@@ -28,6 +28,7 @@ module ucie_cxl_flit_link_top #(
     input logic [1:0][1:0] fdi_lp_clk_ack_i,fdi_lp_linkerror_i,
     output logic [1:0][1:0][3:0] fdi_pl_state_sts_o,
     output logic [1:0][1:0] fdi_pl_inband_pres_o,fdi_pl_protocol_vld_o,fdi_pl_rx_active_req_o,
+    output logic [1:0][1:0][3:0] fdi_pl_protocol_flitfmt_o, // 2: 68B, 4: 256B; with protocol_vld
     output logic [1:0][1:0] fdi_pl_stallreq_o,fdi_pl_wake_ack_o,fdi_pl_clk_req_o,
     input logic [1:0][63:0] adapter_caps_i,cxl_caps_i,
     input logic [1:0][1:0][3:0] arb_weight_i,
@@ -69,12 +70,23 @@ module ucie_cxl_flit_link_top #(
     for (genvar e=0;e<2;e++) begin : gen_endpoint
         logic [3:0] upper_req;
         logic tx_block,mb_tx_open,mb_rx_open,abort,negotiated,almp_tx_valid,almp_tx_taken;
-        logic almp_rx_valid,mb_tx_idle;
+        logic almp_rx_valid,mb_tx_idle,flit68;
+        logic [3:0] format_q;
         logic [31:0] almp_tx_bytes,almp_rx_bytes;
         logic [1:0] tx_open,tx_eligible,rx_open,discard,almp_rx_mode,tx_boundary,tx_empty,rx_empty;
         logic [1:0][3:0] pm_phase;
         assign error_o[e]=error_code[e];
         assign first_error_o[e]=first_code[e];
+        assign flit68=flit68_selected(fin_adapter_o[e]);
+        for (genvar p=0;p<2;p++) begin : gen_fmt
+            assign fdi_pl_protocol_flitfmt_o[e][p]=!fdi_pl_protocol_vld_o[e][p] ? 4'd0 :
+                format_q;
+        end
+        // Held after negotiated drops, so the format stays stable for as long
+        // as pl_protocol_vld is still asserted.
+        always_ff @(posedge clk or negedge rst_n)
+            if (!rst_n) format_q<='0;
+            else if (negotiated) format_q<=flit68 ? FMT_CXL68 : FMT_CXL256;
         assign negotiated_o[e]=negotiated;
         assign mainband_open_o[e]=mb_tx_open;
         assign rdi_state_o[e]=rdi_sts[e];
@@ -119,7 +131,7 @@ module ucie_cxl_flit_link_top #(
             .pm_phase_o(pm_phase)
         );
         ucie_adapter_datapath #(.FIFO_DEPTH(FIFO_DEPTH)) u_data (
-            .clk(clk),.rst_n(rst_n),.tx_open_i(tx_open),.tx_eligible_i(tx_eligible),
+            .clk(clk),.rst_n(rst_n),.flit68_i(flit68),.tx_open_i(tx_open),.tx_eligible_i(tx_eligible),
             .rx_open_i(rx_open),.discard_i(discard),.mb_tx_open_i(mb_tx_open),.abort_i(abort),
             .almp_rx_mode_i(almp_rx_mode),.weight_i(arb_weight_i[e]),
             .almp_tx_valid_i(almp_tx_valid),.almp_tx_bytes_i(almp_tx_bytes),

@@ -13,6 +13,12 @@ FDI DLLP interface is not modeled; byte 0 bit 4 = 0 (DLLP payload type).
 ALMPs: CXL 3.0 Table 5-5/5-6 vLSM ALMPs at 256B flit bytes 2..5, the rest of
 the flit zero, Format 4 protocol identifier 11b (UCIe Table 13).
 
+Format 2 (68B, UCIe section 3.2.2): payloads are bytes 2..65 of the 256B
+fixtures above. The Adapter treats them as opaque; they are unique per stream
+but are NOT valid CXL 2.0 68B slot layouts. f68_wire.hex holds 68B wire flits
+and f68_stream.hex the packed 64B beats for bursts of 1, 2, 15, 16, 17 and 40
+flits, each closed with a PDS.
+
 Each frame is checked by a receive-side decoder written separately from the
 encoder before any output is written.
 """
@@ -46,6 +52,36 @@ def wire_format(frame, protocol='cachemem'):
     result[252:254] = crc(result[:128]).to_bytes(2, 'little')
     result[254:256] = crc(result[128:242]).to_bytes(2, 'little')
     return bytes(result)
+
+
+# ---------------------------------------------------------------- 68B flits
+BURSTS = (1, 2, 15, 16, 17, 40)
+
+
+def wire68(payload, protocol):
+    assert len(payload) == 64
+    body = bytes((PID[protocol] << 6, 0)) + payload
+    return body + crc(body).to_bytes(2, 'little')
+
+
+def pack68(flits):
+    """Byte stream of one burst: flits, PDS header, zero pad, two zero beats."""
+    stream = b''.join(flits) + b'\x10\xc0'
+    stream += bytes(-len(stream) % 64) + bytes(128)
+    return [stream[i:i+64] for i in range(0, len(stream), 64)]
+
+
+def unpack68(beats):
+    """Independent receiver: walks one burst by absolute stream offset."""
+    stream, flits, at = b''.join(beats), [], 0
+    while not stream[at] & 0x10:
+        body, check = stream[at:at+66], stream[at+66:at+68]
+        assert crc(body) == int.from_bytes(check, 'little')
+        flits.append(body[2:])
+        at += 68
+    assert stream[at:at+2] == b'\x10\xc0' and not any(stream[at+2:])
+    assert len(beats) == at // 64 + 3
+    return flits
 
 
 # ---------------------------------------------------------------- CXL.mem
@@ -230,8 +266,10 @@ def main():
     rng = random.Random(2026)
     manifest = []
     outputs = {}
+    sources = {}
     for direction in ('a', 'b'):
         fdi, wire = [], []
+        sources['cachemem', direction] = fdi
         for i in range(256):
             kind = (('read_request', 'write_request') if direction == 'a' else ('read_response', 'completion'))[i % 2]
             data = bytes(rng.getrandbits(8) for _ in range(64))
@@ -248,6 +286,7 @@ def main():
     io_manifest = []
     for direction in ('a', 'b'):
         fdi, wire = [], []
+        sources['io', direction] = fdi
         for i in range(256):
             meta = io_meta(direction, i, io_rng)
             frame = create_io(meta)
@@ -269,6 +308,22 @@ def main():
                 almp_manifest.append(meta)
                 almp_wire.append(wire_format(frame, 'almp')[::-1].hex())
     outputs['almp_wire.hex'] = '\n'.join(almp_wire)+'\n'
+    flits68, payloads68 = [], set()
+    for direction in ('a', 'b'):
+        for protocol in ('io', 'cachemem'):
+            for text in sources[protocol, direction]:
+                payload = bytes.fromhex(text)[::-1][2:66]
+                payloads68.add((protocol, direction, payload))
+                flits68.append(wire68(payload, protocol))
+    assert len(flits68) == len(payloads68) == 1024
+    stream, at = [], 0
+    for burst in BURSTS:
+        beats = pack68(flits68[at:at+burst])
+        assert unpack68(beats) == [f[2:66] for f in flits68[at:at+burst]]
+        stream += beats
+        at += burst
+    outputs['f68_wire.hex'] = '\n'.join(f[::-1].hex() for f in flits68)+'\n'
+    outputs['f68_stream.hex'] = '\n'.join(b[::-1].hex() for b in stream)+'\n'
     outputs['manifest.json'] = json.dumps(manifest, indent=2)+'\n'
     outputs['io_manifest.json'] = json.dumps(io_manifest, indent=2)+'\n'
     outputs['almp_manifest.json'] = json.dumps(almp_manifest, indent=2)+'\n'
@@ -281,7 +336,8 @@ def main():
             assert path.read_text() == value, f'Fixture differs: {path}'
         else:
             path.write_text(value)
-    print(f'PASS: 512 CXL.mem, 512 CXL.io and {len(almp_wire)} ALMP fixtures '
+    print(f'PASS: 512 CXL.mem, 512 CXL.io and {len(almp_wire)} ALMP fixtures, '
+          f'{len(flits68)} 68B flits and {len(stream)} packed beats '
           'independently decoded; hex files and manifests verified')
 
 

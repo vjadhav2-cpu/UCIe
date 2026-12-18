@@ -47,11 +47,6 @@ function automatic flit_t cm_wire(input int i);
     return reference_format_pid(fix_cm_a[i],PID_CM);
 endfunction
 
-// Randomized legal transitions under mixed traffic (E2E-08 / LSM-13 style).
-task automatic mixed_round(input int n);
-    for (int e=0;e<2;e++) for (int p=0;p<2;p++) queue_flits(e,p,n+int'(random_word()%8));
-endtask
-
 initial begin
     if (!$value$plusargs("SEED=%d",seed)) seed=1;
     rng=seed==0 ? 1 : seed;
@@ -155,7 +150,7 @@ initial begin
     legacy_error(1,ERR_SB_PARITY);
     start_case("SB_data_parity",0); sideband_xor_i[0][64]=1;
     legacy_error(1,ERR_SB_PARITY);
-    start_case("unsupported_adapter_mode",0); adapter_caps_i[1][2]=0;
+    start_case("unsupported_adapter_mode",0); adapter_caps_i[1][2:1]=0; // neither 256B nor 68B
     legacy_error(0,ERR_MODE);
     // Changed expectation: CXL.mem removal is a valid CXL.io-only link; the
     // incompatible CXL profile is now the removal of required CXL.io.
@@ -305,7 +300,7 @@ initial begin
     end
     begin : e2e07
         start_case("E2E-07_incompatible_with_early_sources",0);
-        adapter_caps_i[1][2]=0;
+        adapter_caps_i[1][2:1]=0;
         for (int e=0;e<2;e++) for (int p=0;p<2;p++) queue_flits(e,p,4);
         expect_error(0,ERR_MODE);
         assert(!saw_trdy && acc[0][0]+acc[0][1]+acc[1][0]+acc[1][1]==0 && wire_valid_o==0)
@@ -314,49 +309,8 @@ initial begin
         pass_case();
     end
     begin : e2e08
-        automatic int n_rt=0,n_pm=0,n_lr=0,n_dis=0;
         start_case("E2E-08_seeded_mixed_traffic_and_transitions");
-        for (int e=0;e<2;e++) for (int p=0;p<2;p++) gap_random[e][p]=1;
-        for (int it=0;it<20;it++) begin
-            int kind;
-            mixed_round(16);
-            kind=int'(random_word()%5);
-            tick(int'(random_word()%40));
-            case (kind)
-                0: begin                                       // graceful Retrain under traffic
-                    retrain_req_i[random_word()%2]=1; tick(); retrain_req_i=0; n_rt++;
-                    tick(30);
-                end
-                1: begin                                       // L1 after drain, wake from random side
-                    wait_drained();
-                    for (int e=0;e<2;e++) for (int p=0;p<2;p++) goal[e][p]=ST_L1;
-                    `WAIT_UNTIL(rdi_state_o[0]==ST_L1 && rdi_state_o[1]==ST_L1, 6000, "L1")
-                    goal[random_word()%2][random_word()%2]=ST_ACTIVE; tick(5);
-                    for (int e=0;e<2;e++) for (int p=0;p<2;p++) goal[e][p]=ST_ACTIVE;
-                    n_pm++;
-                end
-                2,3: begin                                     // LinkReset / Disabled under traffic
-                    automatic int e=int'(random_word()%2);
-                    automatic logic [3:0] g=kind==2 ? ST_LINKRESET : ST_DISABLED;
-                    `WAIT_UNTIL(all_active(), 4000, "Active before destructive request")
-                    snapshot_counters(); clear_seen();
-                    goal[e][int'(random_word()%2)]=g;
-                    `WAIT_UNTIL(seen_a[0][g] && seen_a[1][g], 1000, "destructive state")
-                    tick(10);
-                    reconcile(0);
-                    for (int x=0;x<2;x++) for (int p=0;p<2;p++) goal[x][p]=ST_ACTIVE;
-                    if (kind==2) n_lr++; else n_dis++;
-                end
-                default: ;
-            endcase
-            bring_up(1,6000);
-            wait_drained(60000);
-            check_conservation();
-        end
-        for (int e=0;e<2;e++) for (int p=0;p<2;p++)
-            assert(acc[e][p]>=256) else $fatal(1,"E2E-08 volume %0d/%0d only %0d",e,p,acc[e][p]);
-        finish_good();
-        $display("  transitions: retrain=%0d pm=%0d linkreset=%0d disabled=%0d",n_rt,n_pm,n_lr,n_dis);
+        seeded_transitions(20,256);
     end
     print_coverage("link");
     $display("LINK SUMMARY: %0d cases passed, seed=%0d",cases,seed);

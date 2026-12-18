@@ -1,7 +1,8 @@
 # CXL flit adapter simulation
 
 This self-contained milestone connects two modeled chiplets through UCIe 1.0
-adapters that carry CXL traffic in Standard 256-byte Format 4. Each endpoint has
+adapters that carry CXL traffic in Standard 256-byte Format 4, or in 68-byte
+Format 2 when the peer does not support 256B flits. Each endpoint has
 separate CXL.io and CXL.cachemem protocol interfaces, a CXL ARB/MUX with one
 virtual link state machine (vLSM) per interface, ARB/MUX Link Management Packets
 (ALMPs), sideband capability negotiation, and an Adapter link state machine with
@@ -37,6 +38,7 @@ assertion, or watchdog timeout gives a nonzero exit status.
 | `test-arbmux` | ARB-01..11 arbitration and demultiplexing | `build/arbmux.log` |
 | `test-almp` | ALMP-01..12 ALMP generation, reception, and vLSM handling | `build/almp.log` |
 | `test-link` | Original 41 link cases plus E2E-01..08, per seed | `build/link_seed_<seed>.log` |
+| `test-flit68` | F68-01..12 68B flit mode (Format 2), per seed | `build/flit68_seed_<seed>.log` |
 
 `make test-link SEEDS=42` runs one seed (default `1 7 42 2026`). `make clean`
 deletes generated build artifacts. The [test report](TEST_RESULTS.md) records
@@ -66,7 +68,8 @@ flowchart LR
 Both directions run simultaneously. There is no receive-ready signal on FDI or
 RDI mainband; protocol BFMs drain every valid receive beat.
 
-Defaults: common clock and active-low reset, 512-bit beats, four beats per flit,
+Defaults: common clock and active-low reset, 512-bit beats, four beats per 256B
+flit (one FDI beat per 68B flit),
 four-entry flit FIFOs per protocol per direction, two-clock mainband latency,
 two-slot sideband transport. Simulation-time parameters on the top module
 (`TIMEOUT_CYCLES`, `VLSM_PMNAK_CYCLES`, `VLSM_PM_TIMEOUT_CYCLES`,
@@ -76,8 +79,9 @@ values at 100 MHz; the testbenches override them with small values.
 
 ## Formatting and integrity
 
-Byte zero occupies bits `[7:0]`; beat zero carries bytes 0–63. Every mainband
-flit uses Format 4 (UCIe 1.0 Section 3.2.3). Byte 0 bits `[7:6]` are the
+Byte zero occupies bits `[7:0]`; beat zero carries bytes 0–63. When both sides
+support CXL 256B Flit Mode, every mainband flit uses Format 4 (UCIe 1.0 Section
+3.2.3), described here; [Format 2](#68b-flit-mode-format-2) is described below. Byte 0 bits `[7:6]` are the
 protocol identifier (PID):
 
 | PID | Source/sink | TX treatment | RX treatment |
@@ -101,6 +105,39 @@ per endpoint). RX checks the complete candidate before delivery or ALMP effect;
 a corrupt flit is never delivered. Stack 1, an unknown PID, or a flit for a
 protocol whose vLSM receiver is not open raises an error.
 
+## 68B flit mode (Format 2)
+
+Used when both sides support 68B flits but CXL 256B Flit Mode is not common
+(UCIe 1.0 Section 3.2.2). Queues, the arbiter, ALMP handling, link states, and
+routing are shared with Format 4; only framing differs.
+
+| Wire bytes | Content |
+| --- | --- |
+| 0–1 | Flit Header: PID in byte 0 bits `[7:6]`, Stack 0, no-retry layout (Table 11) |
+| 2–65 | 64 bytes from the Protocol Layer, one FDI beat, passed through unchanged |
+| 66–67 | CRC over bytes 0–65, zero-extended to 128 bytes, LSB first |
+
+- **Packing.** Flits are sent back to back as one byte stream, so each flit
+  starts four bytes later in the RDI beat than the previous one. Sixteen flits
+  take 17 beats.
+- **Pause of Data Stream (PDS).** When no flit is ready, the transmitter
+  immediately sends a PDS header (`0x10 0xC0`), zero padding to the end of the
+  beat, and two all-zero beats. The next flit starts at byte 0. Retrain, PM,
+  LinkReset, and Disabled wait for the stream to be closed.
+- **PDS detection.** A header with any two of byte 0 bit 4, byte 1 bit 7, and
+  byte 1 bit 6 set is a PDS. The specification's fourth condition needs a
+  sequence number, which exists only with retry.
+- **False PDS.** Without retry, a flit header corrupted into a PDS would lose data
+  silently. The receiver therefore requires the padding and both zero beats to
+  be zero and raises `ERR_FRAME` otherwise. This check is an addition to the
+  specification.
+- **ALMPs** use the 256B-mode encoding truncated to 64 bytes (Section 3.5). The
+  four ALMP bytes directly follow the header, at wire bytes 2–5 as in Format 4.
+  The specification does not draw this layout; confirm it with any third-party peer.
+
+The protocol layer reads the flit size from `fdi_pl_protocol_flitfmt_o`. In this
+mode it supplies no header byte, so the PID comes from the FDI interface used.
+
 ## FDI and RDI interfaces
 
 Top-level FDI arrays are `[endpoint][protocol]`.
@@ -115,6 +152,7 @@ Top-level FDI arrays are `[endpoint][protocol]`.
 | `fdi_lp_wake_req_i`, `fdi_pl_wake_ack_o` | Wake from Reset/L1. |
 | `fdi_pl_clk_req_o`, `fdi_lp_clk_ack_i` | Clock handshake; leaving Reset or L1 and asserting `rx_active_req` in Reset require it. |
 | `fdi_pl_inband_pres_o`, `fdi_pl_protocol_vld_o` | Negotiation completed; this protocol was negotiated. |
+| `fdi_pl_protocol_flitfmt_o` | Negotiated format while `protocol_vld` is high: 2 = 68B, 4 = 256B. |
 | `fdi_lp_linkerror_i` | Protocol-directed LinkError. |
 
 `trdy` for a new flit requires the interface's vLSM Active, no stall request,
@@ -141,21 +179,23 @@ followed by `LinkMgmt.Adapter0.Req.Active`/`Rsp.Active` in both directions.
 
 **Advertisement contract.** `adapter_caps_i`/`cxl_caps_i` are the protocol
 layer's desired capabilities. Each endpoint advertises them masked by what this
-RTL implements: Adapter `0x84` (CXL 256B Flit Mode and Stack 0 Enable), with
+RTL implements: Adapter `0x86` (68B Flit Mode, CXL 256B Flit Mode, and Stack 0 Enable), with
 the endpoint's DP/UP role bit added, and CXL `0x16` (CXL.io, CXL.mem, and
-CXL 2.0 capable). Unimplemented options — retry, 68B, PCIe flit, streaming,
+CXL 2.0 capable). Unimplemented options — retry, PCIe flit, streaming,
 Formats 5/6, Stack 1, multi-protocol, CXL.cache — are never advertised even if
 requested, so they cannot be selected.
 
 **Acceptance.** A received advertisement is rejected (`ERR_MODE`) if the role bit
 is wrong, a retimer is indicated, multi-protocol is requested without both
-stacks, Format 5/6 is advertised without CXL 256B, or no common Format 4
-operation exists. Extra one-sided capabilities are accepted and ignored. The
+stacks, Format 5/6 is advertised without CXL 256B, or neither Format 4
+nor Format 2 operation is common. Extra one-sided capabilities are accepted and ignored. The
 UP checks that FinCap is a subset of both advertisements and contains no bits
 outside the implemented set; the DP derives FinCap from the advertisements as
 seen on the wire.
 
-**Resolution.** Format 4 is selected. CXL.io must be common; if CXL.mem is also
+**Resolution.** Format 4 is selected if both sides support CXL 256B Flit Mode;
+otherwise Format 2 is selected if both support 68B Flit Mode. The format can
+change only through a fresh negotiation, not through Retrain. CXL.io must be common; if CXL.mem is also
 common, cachemem is enabled, otherwise only CXL.io runs. FinCap values appear on
 `fin_adapter_o`/`fin_cxl_o`.
 
@@ -229,7 +269,7 @@ A missing PM response times out.
 | 6 | Incompatible capability selection |
 | 7 | RX queue overflow |
 | 8 | Remote LinkError request |
-| 9 | FDI mid-flit source bubble |
+| 9 | FDI mid-flit source bubble; nonzero data after a 68B PDS |
 | 10 | PHY status lost or illegal RDI transition |
 | 11 | Illegal or unexpected ALMP |
 | 12 | Protocol-directed LinkError (`fdi_lp_linkerror_i`) |
@@ -278,6 +318,7 @@ the RTL.
 | --- | --- |
 | [rtl/ucie_flit_pkg.sv](rtl/ucie_flit_pkg.sv) | Sizes, states, PIDs, capability masks, sideband/ALMP encoding, error type |
 | [rtl/ucie_flit_codec.sv](rtl/ucie_flit_codec.sv) | Format 4 per-PID formatting and two-CRC encode/check |
+| [rtl/ucie_flit68_tx.sv](rtl/ucie_flit68_tx.sv), [rtl/ucie_flit68_rx.sv](rtl/ucie_flit68_rx.sv) | Format 2 packer and unpacker: byte shifting, CRC, PDS |
 | [rtl/ucie_adapter_datapath.sv](rtl/ucie_adapter_datapath.sv) | FDI assembly, per-protocol queues, ALMP/WRR arbiter, serializer, RX demultiplexer, flush accounting |
 | [rtl/ucie_arbmux.sv](rtl/ucie_arbmux.sv) | vLSMs, ALMP TX/RX, FDI state/handshakes, PM coordination |
 | [rtl/ucie_adapter_ctrl.sv](rtl/ucie_adapter_ctrl.sv) | Capability exchange, Adapter LSM, sideband credits, timers, LinkError |
@@ -291,7 +332,8 @@ the RTL.
 | [tb/tb_codec.sv](tb/tb_codec.sv), [tb/tb_sideband.sv](tb/tb_sideband.sv) | Unit suites |
 | [tb/tb_capability.sv](tb/tb_capability.sv), [tb/tb_state.sv](tb/tb_state.sv), [tb/tb_arbmux.sv](tb/tb_arbmux.sv), [tb/tb_almp.sv](tb/tb_almp.sv) | Plan suites CAP, LSM, ARB, ALMP |
 | [tb/tb_cxl_link.sv](tb/tb_cxl_link.sv) | Original link cases and E2E scenarios, seeded |
-| [tools/generate_fixtures.py](tools/generate_fixtures.py) | CXL.mem, CXL.io, and ALMP fixtures with independent decoders |
+| [tb/tb_flit68.sv](tb/tb_flit68.sv) | 68B flit mode unit and link cases, seeded |
+| [tools/generate_fixtures.py](tools/generate_fixtures.py) | CXL.mem, CXL.io, ALMP, and 68B fixtures with independent decoders |
 
 ## Fixtures
 
@@ -302,6 +344,9 @@ the RTL.
   flit bytes 2–33. Data Link Layer framing is not modeled or decoded.
 - **ALMP** (`almp_manifest.json`, 20 frames): every supported request/status
   combination for both vLSMs.
+- **68B** (`f68_wire.hex`, 1,024 flits; `f68_stream.hex`, 113 packed beats): each
+  payload is bytes 2–65 of a 256B fixture. Payloads are unique within a stream but
+  are opaque test data, not valid CXL 2.0 68B slot layouts.
 
 Each fixture is checked by a separately written decoder. `python3
 tools/generate_fixtures.py` regenerates them; `make test` uses `--check` and fails
@@ -309,7 +354,7 @@ on any difference.
 
 ## Implemented boundaries
 
-Tested profile: UCIe 1.0 Format 4, CXL 256B, CRC on, retry off, Stack 0,
+Tested profile: UCIe 1.0 Format 4 (CXL 256B) and Format 2 (CXL 68B), CRC on, retry off, Stack 0,
 CXL.io + CXL.cachemem (CXL.mem traffic), DP at A and UP at B, common clock,
 behavioral PHY.
 
@@ -317,10 +362,10 @@ Not implemented or claimed:
 
 - Retry, ACK/NAK, replay. Without retry, the UCIe specification does not permit
   non-raw operation above 8 GT/s; this model has no physical line rate.
-- **68B / Format 2 fallback.** A CXL peer that supports only 68B flits would
-  resolve to Format 2, which is not implemented. The test plan treats required
-  fallbacks as an acceptance gate, so this blocks any full-interoperability
-  claim; CAP-16 records it as blocked.
+- CXL 68B-Enhanced Flit Mode (Format 7) and PCIe non-Flit Mode, which also use
+  68B framing. They are never advertised.
+- CXL 2.0 protocol-layer rules for 68B flits (slot packing, LCRC, `INIT.Param`);
+  the adapter carries the 64 bytes unchanged.
 - Formats 1, 3, 5, 6; raw and streaming modes; PCIe; Stack 1; multi-protocol;
   retimers; L0p; CXL.cache coherence.
 - CXL transactions, credits, enumeration, and a memory backend. BFMs supply

@@ -125,7 +125,7 @@ module tb_codec;
         $display("PASS every_protected_and_reserved_bit"); count++;
         packet=sb_message(1,1,0,0,role_caps(ADAPTER_CAPS,1));
         assert (packet[4:0]==5'h1b && packet[23:16]==1 && packet[31:29]==1 &&
-                packet[58:56]==5 && packet[127:64]==64'h200084 && sb_parity_ok(packet))
+                packet[58:56]==5 && packet[127:64]==64'h200086 && sb_parity_ok(packet))
             else $fatal(1,"Sideband field layout");
         for (int i=0;i<128;i++) begin
             damaged=packet; damaged[i]=!damaged[i];

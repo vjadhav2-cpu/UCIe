@@ -5,6 +5,9 @@
 //   `define H_TIMEOUT <cycles>   capability/Active-entry deadline (default 256)
 // Scoreboards never call DUT functions: expected wire and protocol images come
 // from reference_pkg; ALMPs on the wire are decoded independently.
+// The flit format follows the negotiated result (is68): in Format 2 each queued
+// flit is sent as one 64B FDI beat (bytes 2..65 of the 256B fixture) and the
+// wire monitor decodes the packed 68B stream, including PDS, on its own.
 import ucie_flit_pkg::*;
 import reference_pkg::*;
 `ifndef H_TIMEOUT
@@ -42,6 +45,7 @@ logic [1:0] sb_inject_valid_i=0;
 logic [1:0][3:0] error_o,first_error_o,adapter_state_o,rdi_state_o;
 logic [1:0] negotiated_o,mainband_open_o;
 logic [1:0][63:0] fin_adapter_o,fin_cxl_o;
+logic [1:0][1:0][3:0] fdi_pl_protocol_flitfmt_o;
 logic [1:0][1:0] tx_full_o,rx_full_o;
 logic [1:0][1:0][31:0] tx_accept_count_o,tx_sent_count_o,rx_good_count_o;
 logic [1:0][1:0][31:0] delivered_count_o,tx_flush_count_o,rx_flush_count_o,tx_partial_count_o;
@@ -60,6 +64,10 @@ ucie_cxl_flit_link_top #(.TIMEOUT_CYCLES(T_TIMEOUT),.VLSM_PMNAK_CYCLES(T_VLSM_NA
     .RETRAIN_CYCLES(T_RETRAIN),.LOSS_CYCLES(T_LOSS),.LINKERROR_CYCLES(T_LERR)) dut(.*);
 
 typedef logic [2047:0] fl_t;
+// Negotiated format by the reference truth table (Table 16).
+function automatic bit is68(input int e);
+    return ref_format(ref_unpack(fin_adapter_o[e]),fin_cxl_o[e])==FMT2_68B;
+endfunction
 function automatic logic [1:0] pid_of(input int p);
     return p==P_IO ? PID_IO : PID_CM;
 endfunction
@@ -128,6 +136,14 @@ task automatic clear_seen();
     for (int e=0;e<2;e++) for (int s=0;s<16;s++) seen_a[e][s]=0;
 endtask                     // any FDI trdy/valid seen since last clear
 string case_name="reset";
+// ---- Format 2 wire monitor state (per direction) ----
+logic [7:0] wq[2][$];             // bytes received and not yet parsed
+int zero_left[2];                  // all-zero beats still owed after a PDS
+bit hdr_seen[2];
+logic [3:0] want_fmt[2];
+int beats68[2],pds_wire[2],flits68[2];
+int err68_at[2]='{-1,-1};          // beat number to corrupt (one shot)
+logic [511:0] err68_mask[2];
 typedef struct {int cyc; bit req; logic [3:0] st; logic [3:0] tgt; logic [7:0] msg;} almp_ev_t;
 almp_ev_t almp_log[2][$];
 typedef struct {int cyc; logic [127:0] pkt;} sb_ev_t;
@@ -153,6 +169,8 @@ task automatic reset_scoreboards();
             base_txf[e][p]=0; base_rxf[e][p]=0; base_rxg[e][p]=0; base_wire[e][p]=0;
         end
         almp_log[e].delete(); sb_log[e].delete(); sb_txlog[e].delete(); grant_log[e].delete(); grant_cyc[e].delete();
+        wq[e].delete(); zero_left[e]=0; hdr_seen[e]=0; beats68[e]=0; pds_wire[e]=0; flits68[e]=0;
+        err68_at[e]=-1; err68_mask[e]='0;
         w_idx[e]=0; nop_wire[e]=0; alteration[e]='0; alt_pending[e]=0; rx_beats[e]=0;
         rdi_random[e]=0; stall_beat[e]=-1; stall_len[e]=0; stall_left[e]=0; stall_done[e]=0; stall_was[e]=0;
         for (int p=0;p<2;p++) begin beats_in[e][p]=0; streak[e][p]=0; max_streak[e][p]=0; end
@@ -165,7 +183,7 @@ endtask
 always @(negedge clk) begin
     cycle++;
     for (int e=0;e<2;e++) begin
-        mainband_xor_i[e]=alteration[e][w_idx[e]*512+:512];
+        mainband_xor_i[e]=is68(e) ? (beats68[e]==err68_at[e] ? err68_mask[e] : '0) : alteration[e][w_idx[e]*512+:512];
         if (rst_n) begin
             if (stall_left[e]>0) begin rdi_tx_allow_i[e]=0; stall_left[e]--; stall_was[e]=1; end
             else if (stall_was[e]) begin rdi_tx_allow_i[e]=1; stall_was[e]=0; end
@@ -196,7 +214,7 @@ always @(negedge clk) begin
             // ---- source -------------------------------------------------------
             if (fired[e][p]) begin
                 beat[e][p]++;
-                if (beat[e][p]==4) begin beat[e][p]=0; have_cur[e][p]=0; end
+                if (beat[e][p]==(is68(e) ? 1 : 4)) begin beat[e][p]=0; have_cur[e][p]=0; end
             end
             if (st inside {ST_LINKRESET,ST_DISABLED,ST_LINKERROR} && have_cur[e][p]) begin
                 if (beat[e][p]!=0) partials[e][p]++;
@@ -208,7 +226,7 @@ always @(negedge clk) begin
                 if (offer) begin cur_flit[e][p]=src_q[e][p].pop_front(); have_cur[e][p]=1; end
             end
             fdi_lp_valid_i[e][p]=have_cur[e][p] && !(bubble[e][p] && beat[e][p]!=0);
-            fdi_lp_data_i[e][p]=cur_flit[e][p][beat[e][p]*512+:512];
+            fdi_lp_data_i[e][p]=is68(e) ? cur_flit[e][p][16+:512] : cur_flit[e][p][beat[e][p]*512+:512];
             // ---- PM stall acknowledge at a flit boundary ------------------------
             if (fdi_pl_stallreq_o[e][p] && !have_cur[e][p]) begin
                 if (stall_cnt[e][p]>=stall_ack_delay[e][p]) fdi_lp_stallack_i[e][p]=1;
@@ -273,7 +291,7 @@ always @(posedge clk) begin
                 in_idx[e][p]=0; out_idx[e][p]=0;
                 prev_v[e][p]=ST_RESET;
             end
-            w_idx[e]=0; prev_a[e]=ST_RESET; prev_r[e]=ST_RESET; prev2_a[e]=ST_RESET; prev2_r[e]=ST_RESET;
+            w_idx[e]=0; wq[e].delete(); zero_left[e]=0; hdr_seen[e]=0; prev_a[e]=ST_RESET; prev_r[e]=ST_RESET; prev2_a[e]=ST_RESET; prev2_r[e]=ST_RESET;
         end
         assert(fdi_pl_trdy_o==0 && fdi_pl_valid_o==0 && wire_valid_o==0)
             else $fatal(1,"%s: reset gating",case_name);
@@ -294,6 +312,12 @@ always @(posedge clk) begin
             if (dut.rx_valid[e]) rx_beats[e]++;
             for (int p=0;p<2;p++) if (fired[e][p]) begin
                 beats_in[e][p]++;
+                if (is68(e)) begin
+                    acc[e][p]++;
+                    exp_rx[e][p].push_back(2048'(fdi_lp_data_i[e][p]));
+                    exp_wire[e][p].push_back(2048'(ref_format68(fdi_lp_data_i[e][p],pid_of(p))));
+                    continue;
+                end
                 in_part[e][p][in_idx[e][p]*512+:512]=fdi_lp_data_i[e][p];
                 if (in_idx[e][p]==3) begin
                     acc[e][p]++;
@@ -303,7 +327,8 @@ always @(posedge clk) begin
                 in_idx[e][p]=(in_idx[e][p]+1)%4;
             end
             // ---- wire monitor for direction e (independent decode) -------------
-            if (wire_valid_o[e]) begin
+            if (is68(e)) monitor68(e);
+            else if (wire_valid_o[e]) begin
                 fl_t full,orig,wanted;
                 logic [1:0] pid;
                 w_part[e][w_idx[e]*512+:512]=wire_data_o[e];
@@ -347,8 +372,9 @@ always @(posedge clk) begin
                 if (out_idx[e][p]==0)
                     assert(fdi_pl_rx_active_req_o[e][p] && fdi_lp_rx_active_sts_i[e][p])
                         else $fatal(1,"%s: delivery started outside receiver-active",case_name);
-                out_part[e][p][out_idx[e][p]*512+:512]=fdi_pl_data_o[e][p];
-                if (out_idx[e][p]==3) begin
+                if (is68(e)) out_part[e][p]=2048'(fdi_pl_data_o[e][p]);
+                else out_part[e][p][out_idx[e][p]*512+:512]=fdi_pl_data_o[e][p];
+                if (is68(e) || out_idx[e][p]==3) begin
                     fl_t wanted;
                     assert(exp_rx[1-e][p].size()>0)
                         else $fatal(1,"%s: unexpected/duplicate delivery at %0d protocol %0d",case_name,e,p);
@@ -357,7 +383,7 @@ always @(posedge clk) begin
                         else $fatal(1,"%s: protocol data mismatch at %0d protocol %0d",case_name,e,p);
                     dlv[1-e][p]++;
                 end
-                out_idx[e][p]=(out_idx[e][p]+1)%4;
+                if (!is68(e)) out_idx[e][p]=(out_idx[e][p]+1)%4;
             end
             // ---- sideband log -----------------------------------------------------
             if (dut.sb_tx_valid[e] && dut.sb_tx_ready[e]) begin
@@ -370,6 +396,11 @@ always @(posedge clk) begin
             end
             // ---- state hierarchy, coverage and invariants ------------------------
             seen_a[e][adapter_state_o[e]]=1;
+            // Reported format: the reference result, held until vld drops.
+            if (negotiated_o[e]) want_fmt[e]=4'(ref_format(ref_unpack(fin_adapter_o[e]),fin_cxl_o[e]));
+            for (int p=0;p<2;p++)
+                assert(fdi_pl_protocol_flitfmt_o[e][p]==(fdi_pl_protocol_vld_o[e][p] ? want_fmt[e] : 4'd0))
+                    else $fatal(1,"%s: pl_protocol_flitfmt %0d",case_name,fdi_pl_protocol_flitfmt_o[e][p]);
             if (adapter_state_o[e]!=prev_a[e]) begin
                 cov_a[prev_a[e]][adapter_state_o[e]]++;
                 trace.push_back($sformatf("%0d %s adapter %s->%s",cycle,e!=0?"B":"A",
@@ -429,6 +460,73 @@ always @(posedge clk) begin
         end
     end
 end
+
+// Independent Format 2 stream decoder for direction e: bytes are parsed from a
+// queue by absolute position, with no knowledge of the DUT's shifter. It also
+// checks that a PDS closes every stream, that its padding and two following
+// beats are zero, and that an open stream never idles while RDI can accept.
+task automatic monitor68(input int e);
+    logic [511:0] d;
+    if (wire_valid_o[e]) begin
+        d=wire_data_o[e]^mainband_xor_i[e];
+        beats68[e]++;
+        if (zero_left[e]>0) begin
+            assert(d==0) else $fatal(1,"%s: nonzero beat after PDS from %0d",case_name,e);
+            zero_left[e]--;
+        end else begin
+            for (int b=0;b<64;b++) wq[e].push_back(d[b*8+:8]);
+            while (wq[e].size()>0) begin
+                logic [543:0] got;
+                logic [1:0] pid;
+                if (!hdr_seen[e]) begin
+                    if (wq[e][0]==8'h10 && wq[e][1]==8'hc0) begin
+                        for (int b=2;b<wq[e].size();b++) assert(wq[e][b]==0)
+                            else $fatal(1,"%s: nonzero PDS padding from %0d",case_name,e);
+                        wq[e].delete(); zero_left[e]=2; pds_wire[e]++;
+                        break;
+                    end
+                    pid=wq[e][0][7:6]; hdr_seen[e]=1;
+                    assert(wq[e][0][5:0]==0 && wq[e][1]==0)
+                        else $fatal(1,"%s: 68B header %h %h from %0d",case_name,wq[e][0],wq[e][1],e);
+                    if (check_hierarchy && pid inside {PID_IO,PID_CM})
+                        assert(fdi_pl_state_sts_o[e][pid==PID_IO ? 0 : 1]==ST_ACTIVE)
+                            else $fatal(1,"%s: user flit from %0d granted outside vLSM Active",case_name,e);
+                    if (check_hierarchy && pid==PID_ALMP)
+                        assert(mainband_open_o[e]) else $fatal(1,"%s: ALMP before mainband open",case_name);
+                end
+                if (wq[e].size()<68) break;
+                for (int b=0;b<68;b++) got[b*8+:8]=wq[e].pop_front();
+                hdr_seen[e]=0; pid=got[7:6]; flits68[e]++;
+                if (pid==PID_IO || pid==PID_CM) begin
+                    automatic int p=pid==PID_IO ? 0 : 1;
+                    assert(exp_wire[e][p].size()>0)
+                        else $fatal(1,"%s: unexpected 68B wire flit from %0d",case_name,e);
+                    assert(2048'(got)===exp_wire[e][p].pop_front())
+                        else $fatal(1,"%s: 68B wire mismatch dir %0d protocol %0d",case_name,e,p);
+                    wire_done[e][p]++;
+                    grant_log[e].push_back(p); grant_cyc[e].push_back(cycle);
+                end else if (pid==PID_ALMP) begin
+                    almp_ev_t ev;
+                    // CXL 256B-mode ALMP fields at wire bytes 2..5, rest zero.
+                    ev.cyc=cycle; ev.msg=got[31:24]; ev.req=got[39]; ev.st=got[35:32]; ev.tgt=got[43:40];
+                    assert(got===ref_format68(512'({4'h0,ev.tgt,ev.req,3'b0,ev.st,8'h08,8'h00}),PID_ALMP))
+                        else $fatal(1,"%s: 68B ALMP wire format mismatch",case_name);
+                    almp_log[e].push_back(ev);
+                    grant_log[e].push_back(2); grant_cyc[e].push_back(cycle);
+                end else $fatal(1,"%s: unexpected 68B NOP from %0d",case_name,e);
+            end
+        end
+    end else if (rdi_state_o[e]!=ST_ACTIVE) begin
+        // Graceful exits close the stream first; only an abort may cut it.
+        if (prev_r[e]==ST_ACTIVE && rdi_state_o[e] inside {ST_RETRAIN,ST_L1,ST_L2,ST_LINKRESET,ST_DISABLED})
+            assert(wq[e].size()==0 && zero_left[e]==0)
+                else $fatal(1,"%s: RDI left Active for %s with an open 68B stream from %0d",
+                    case_name,sname(rdi_state_o[e]),e);
+        wq[e].delete(); zero_left[e]=0; hdr_seen[e]=0;
+    end else if (dut.tx_ready[e] && error_o[e]==0)
+        assert(wq[e].size()==0 && zero_left[e]==0)
+            else $fatal(1,"%s: open 68B stream idled from %0d",case_name,e);
+endtask
 
 // ---------------- helper tasks -------------------------------------------------
 task automatic tick(int n=1);
@@ -576,6 +674,14 @@ task automatic inject_mb(input int e,input fl_t f);
     end
     mb_inject_valid_i[e]=0;
 endtask
+// Inject one raw 64B beat at receiver e.
+task automatic inject_beat(input int e,input logic [511:0] d);
+    mb_inject_data_i[e]=d; mb_inject_valid_i[e]=1; tick(); mb_inject_valid_i[e]=0;
+endtask
+// Corrupt one 68B wire beat of direction e: n=0 is the next beat sent.
+task automatic corrupt68(input int e,input int n,input logic [511:0] mask);
+    err68_at[e]=beats68[e]+n; err68_mask[e]=mask;
+endtask
 task automatic print_coverage(input string suite);
     int nv=0,na=0,nr=0;
     string sv="",sa="",sr="";
@@ -603,4 +709,52 @@ task automatic debug_state();
 endtask
 task automatic dump_trace();
     foreach (trace[i]) $display("  %s",trace[i]);
+endtask
+// Randomized legal transitions under mixed traffic (E2E-08 / LSM-13 style).
+task automatic mixed_round(input int n);
+    for (int e=0;e<2;e++) for (int p=0;p<2;p++) queue_flits(e,p,n+int'(random_word()%8));
+endtask
+task automatic seeded_transitions(input int iterations,input int min_flits);
+        automatic int n_rt=0,n_pm=0,n_lr=0,n_dis=0;
+        for (int e=0;e<2;e++) for (int p=0;p<2;p++) gap_random[e][p]=1;
+        for (int it=0;it<iterations;it++) begin
+            int kind;
+            mixed_round(16);
+            kind=int'(random_word()%5);
+            tick(int'(random_word()%40));
+            case (kind)
+                0: begin                                       // graceful Retrain under traffic
+                    retrain_req_i[random_word()%2]=1; tick(); retrain_req_i=0; n_rt++;
+                    tick(30);
+                end
+                1: begin                                       // L1 after drain, wake from random side
+                    wait_drained();
+                    for (int e=0;e<2;e++) for (int p=0;p<2;p++) goal[e][p]=ST_L1;
+                    `WAIT_UNTIL(rdi_state_o[0]==ST_L1 && rdi_state_o[1]==ST_L1, 6000, "L1")
+                    goal[random_word()%2][random_word()%2]=ST_ACTIVE; tick(5);
+                    for (int e=0;e<2;e++) for (int p=0;p<2;p++) goal[e][p]=ST_ACTIVE;
+                    n_pm++;
+                end
+                2,3: begin                                     // LinkReset / Disabled under traffic
+                    automatic int e=int'(random_word()%2);
+                    automatic logic [3:0] g=kind==2 ? ST_LINKRESET : ST_DISABLED;
+                    `WAIT_UNTIL(all_active(), 4000, "Active before destructive request")
+                    snapshot_counters(); clear_seen();
+                    goal[e][int'(random_word()%2)]=g;
+                    `WAIT_UNTIL(seen_a[0][g] && seen_a[1][g], 1000, "destructive state")
+                    tick(10);
+                    reconcile(0);
+                    for (int x=0;x<2;x++) for (int p=0;p<2;p++) goal[x][p]=ST_ACTIVE;
+                    if (kind==2) n_lr++; else n_dis++;
+                end
+                default: ;
+            endcase
+            bring_up(1,6000);
+            wait_drained(60000);
+            check_conservation();
+        end
+        for (int e=0;e<2;e++) for (int p=0;p<2;p++)
+            assert(acc[e][p]>=min_flits) else $fatal(1,"%s: volume %0d/%0d only %0d",case_name,e,p,acc[e][p]);
+        finish_good();
+        $display("  transitions: retrain=%0d pm=%0d linkreset=%0d disabled=%0d",n_rt,n_pm,n_lr,n_dis);
 endtask
