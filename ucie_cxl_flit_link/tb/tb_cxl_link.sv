@@ -172,11 +172,13 @@ initial begin
     inject_sb(1,sb_message(0,8'hff,0,0,0));
     legacy_error(1,ERR_SB_PROTOCOL);
     start_case("unexpected_startup_message",0); sb_allow_i=0;
-    tick(16);
+    `WAIT_UNTIL(rdi_state_o==8'h11, 100, "RDI Active")
+    tick(4);
     sb_allow_i=3; inject_sb(1,sb_message(0,8'hff,0,0,0));
     legacy_error(1,ERR_SB_PROTOCOL);
     start_case("Stall_refreshes_timeout",0); sb_allow_i=0;
-    tick(16);
+    `WAIT_UNTIL(rdi_state_o==8'h11, 100, "RDI Active")
+    tick(4);
     repeat(10) begin
         sb_inject_packet_i[0]=sb_message(1,1,0,16'hffff,0);
         sb_inject_packet_i[1]=sb_inject_packet_i[0]; sb_inject_valid_i=3;
@@ -189,7 +191,11 @@ initial begin
     start_case("reset_during_negotiation",0);
     tick(20); reset_and_restart();
     start_case("PHY_loss_is_sticky"); phy_enable_i[1]=0;
-    legacy_error(1,ERR_PHY);
+    // B's PHY has no power, so it cannot announce the error: A detects the loss.
+    expect_error(1,ERR_PHY,0);
+    assert(error_o[0]==ERR_PHY && count_phy(1,1,8'h0a)==0)
+        else $fatal(1,"PHY loss: A error %0d",error_o[0]);
+    pass_case();
     start_case("FDI_source_midflit_bubble");
     bubble[0][P_CM]=1; queue_flits(0,P_CM,1);
     legacy_error(0,ERR_FRAME);

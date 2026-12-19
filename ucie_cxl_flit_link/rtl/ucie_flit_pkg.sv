@@ -17,6 +17,20 @@ package ucie_flit_pkg;
         ST_PMNAK=4'h3, ST_L1=4'h4, ST_L2=4'h8, ST_LINKRESET=4'h9,
         ST_LINKERROR=4'ha, ST_RETRAIN=4'hb, ST_DISABLED=4'hc;
 
+    // RDI states in which either side may be clock gated (UCIe 1.0 8.1.3).
+    function automatic bit clock_gated_state(input logic [3:0] s);
+        return s==ST_RESET || s==ST_L1 || s==ST_L2 || s==ST_LINKRESET || s==ST_DISABLED;
+    endfunction
+
+    // pl_speedmode / pl_lnk_cfg encodings (UCIe 1.0 Table 114). Retry is needed
+    // above 8 GT/s in Flit Mode (section 3.7) and is not implemented.
+    localparam logic [2:0] SPEED_4GT=3'd0, SPEED_8GT=3'd1, SPEED_32GT=3'd5;
+    localparam logic [2:0] WIDTH_X8=3'd1, WIDTH_X64=3'd4, WIDTH_X256=3'd6;
+    localparam logic [2:0] MAX_SPEED_NO_RETRY=SPEED_8GT;
+    function automatic logic [2:0] min3b(input logic [2:0] a,b);
+        return a<b ? a : b;
+    endfunction
+
     // Format 4 flit header protocol identifiers (UCIe 1.0 Table 13).
     localparam logic [1:0] PID_NOP=2'b00, PID_IO=2'b01, PID_CM=2'b10, PID_ALMP=2'b11;
     // Protocol-interface indices on the top level and inside the adapter.
@@ -127,6 +141,12 @@ package ucie_flit_pkg;
         return fin[1] && !fin[0];
     endfunction
 
+    // Sideband identifiers (Table 49) and link-management subcodes.
+    localparam logic [2:0] SB_SRC_ADAPTER=3'b001, SB_SRC_PHY=3'b010,
+        SB_DST_REMOTE_ADAPTER=3'b101, SB_DST_REMOTE_PHY=3'b110;
+    localparam logic [7:0] SB_RDI_REQ=8'h01, SB_RDI_RSP=8'h02, SB_SC_ACTIVE=8'h01,
+        SB_SC_PMNAK=8'h02, SB_SC_L1=8'h04, SB_SC_L2=8'h08, SB_SC_LINKRESET=8'h09,
+        SB_SC_LINKERROR=8'h0a, SB_SC_RETRAIN=8'h0b, SB_SC_DISABLE=8'h0c;
     function automatic sb_packet_t sb_message(
         input bit with_data, input logic [7:0] code, subcode,
         input logic [15:0] info, input logic [63:0] data,
@@ -137,10 +157,10 @@ package ucie_flit_pkg;
         d=with_data ? data : 64'b0;
         h[4:0]=with_data ? 5'h1b : 5'h12;
         h[23:16]=code;
-        h[31:29]=phy_source ? 3'b010 : 3'b001;
+        h[31:29]=phy_source ? SB_SRC_PHY : SB_SRC_ADAPTER;
         h[39:32]=subcode;
         h[55:40]=info;
-        h[58:56]=phy_source ? 3'b110 : 3'b101;
+        h[58:56]=phy_source ? SB_DST_REMOTE_PHY : SB_DST_REMOTE_ADAPTER;
         h[63]=^d;
         h[62]=^h[61:0];
         return {d,h};

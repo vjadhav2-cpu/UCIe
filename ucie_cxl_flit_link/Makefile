@@ -4,11 +4,11 @@ SEEDS ?= 1 7 42 2026
 RTL := $(wildcard rtl/*.sv) rtl/ucie_sync_fifo.v
 FLAGS := --binary --timing --assert --trace -j $(JOBS)
 .PHONY: test test-codec test-link test-sideband test-capability test-state test-arbmux test-almp \
-	test-flit68 fixtures lint trace clean
+	test-flit68 test-rdi test-phy fixtures lint trace clean
 HARNESS := tb/reference_pkg.sv tb/link_harness.svh
 SUITES := capability state arbmux almp
 
-test: fixtures test-codec test-sideband test-capability test-state test-arbmux test-almp test-link test-flit68
+test: fixtures test-codec test-sideband test-phy test-capability test-state test-arbmux test-almp test-link test-flit68 test-rdi
 fixtures:
 	python3 tools/generate_fixtures.py --check
 
@@ -33,6 +33,15 @@ build/sideband/Vtb_sideband: $(RTL) rtl.f tb/tb_sideband.sv
 test-sideband: build/sideband/Vtb_sideband
 	@set -eu; $< > build/sideband.log 2>&1 || { cat build/sideband.log; exit 1; }; cat build/sideband.log
 
+build/phy/Vtb_phy: $(RTL) rtl.f tb/reference_pkg.sv tb/tb_phy.sv
+	@mkdir -p build/phy
+	$(VERILATOR) $(FLAGS) --top-module tb_phy --Mdir build/phy -f rtl.f tb/reference_pkg.sv tb/tb_phy.sv
+test-phy: build/phy/Vtb_phy
+	@set -eu; for seed in $(SEEDS); do \
+		$< +SEED=$$seed > build/phy_seed_$$seed.log 2>&1 || { cat build/phy_seed_$$seed.log; exit 1; }; \
+		cat build/phy_seed_$$seed.log; \
+	done
+
 build/flit68/Vtb_flit68: $(RTL) rtl.f $(HARNESS) tb/tb_flit68.sv
 	@mkdir -p build/flit68
 	$(VERILATOR) $(FLAGS) -Itb --top-module tb_flit68 --Mdir build/flit68 -f rtl.f tb/reference_pkg.sv tb/tb_flit68.sv
@@ -40,6 +49,15 @@ test-flit68: build/flit68/Vtb_flit68
 	@set -eu; for seed in $(SEEDS); do \
 		$< +SEED=$$seed > build/flit68_seed_$$seed.log 2>&1 || { cat build/flit68_seed_$$seed.log; exit 1; }; \
 		cat build/flit68_seed_$$seed.log; \
+	done
+
+build/rdi/Vtb_rdi: $(RTL) rtl.f $(HARNESS) tb/tb_rdi.sv
+	@mkdir -p build/rdi
+	$(VERILATOR) $(FLAGS) -Itb --top-module tb_rdi --Mdir build/rdi -f rtl.f tb/reference_pkg.sv tb/tb_rdi.sv
+test-rdi: build/rdi/Vtb_rdi
+	@set -eu; for seed in $(SEEDS); do \
+		$< +SEED=$$seed > build/rdi_seed_$$seed.log 2>&1 || { cat build/rdi_seed_$$seed.log; exit 1; }; \
+		cat build/rdi_seed_$$seed.log; \
 	done
 
 # Directed link-level suites (ADAPTER_TEST_PLAN.md CAP/LSM/ARB/ALMP).

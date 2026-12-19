@@ -28,8 +28,8 @@ handshakes but are not a CXL device.
    | A.u_data    ucie_adapter_datapath   |  | B.u_data    ucie_adapter_datapath   |
    |   per-protocol queues, arbiter,     |  |   per-protocol queues, arbiter,     |
    |   codec, RX demultiplexer           |  |   codec, RX demultiplexer           |
-   | A.u_ctrl    ucie_adapter_ctrl       |<-sideband->| B.u_ctrl                  |
-   |   capability exchange, Adapter LSM  |  see #4  |   ucie_adapter_ctrl          |
+   | A.u_ctrl    ucie_adapter_ctrl       |  | B.u_ctrl    ucie_adapter_ctrl       |
+   |   capability exchange, Adapter LSM  |  |   capability exchange, Adapter LSM  |
    +------------------+------------------+  +------------------+------------------+
                       | RDI                                    | RDI
    +------------------v------------------+  +------------------v------------------+
@@ -38,19 +38,20 @@ handshakes but are not a CXL device.
 
      A.u_phy TX --> [A.u_mainband: 512-bit data+valid, 2 clocks] --> B.u_phy RX
      A.u_phy RX <-- [B.u_mainband: 512-bit data+valid, 2 clocks] <-- B.u_phy TX
+     Sideband: one link per direction, shared by u_ctrl and u_phy (section 4)
 ```
 
 The “UCIe Adapter” is `u_arbmux`, `u_data`, and `u_ctrl` together; there is no
 wrapper module. `u_arbmux` is the CXL ARB/MUX and is the Protocol Layer of the
-Adapter LSM in `u_ctrl`. The two PHY models exchange an abstract `link_o/peer_i`
-bundle that stands in for the PHY-originated RDI link-management handshakes
-(state coupling, stall/drain, PM agreement, peer loss). All clocked modules
+Adapter LSM in `u_ctrl`. The two PHY models agree RDI state changes with
+real sideband messages. The remaining `link_o/peer_i` bundle stands in for training
+results and loss detection. All clocked modules
 share `clk` and active-low `rst_n`.
 
 Mainband carries CXL.io flits, CXL.cachemem flits, and ARB/MUX Link Management
 Packets (ALMPs), in UCIe Format 4 (256B) or, after a 68B negotiation, Format 2.
 Sideband carries capability exchange,
-`LinkMgmt.Adapter0.*` state messages, and `LinkMgmt.RDI.*.LinkError`.
+`LinkMgmt.Adapter0.*` state messages, and the PHYs' `LinkMgmt.RDI.*` state messages.
 
 ## 2. Inside one adapter: data path
 
@@ -175,9 +176,12 @@ block contains one `ucie_crc_gen`.
   |  capability exchange      |
   |  Adapter LSM via sideband |---- mb_tx_open, mb_rx_open, tx_block, abort --> u_data
   |  RDI request / LinkError  |---- rdi_state_req, rdi_linkerror --> u_phy
-  |  timers, first error      |<--- rdi_state_sts ------------------ u_phy
+  |  timers, first error      |<--- rdi_state_sts, pl_inband_pres --- u_phy
+  |  RDI clock/wake handshakes|---- lp_wake_req, lp_clk_ack --------> u_phy
+  |                           |<--- pl_wake_ack, pl_clk_req --------- u_phy
+  |  speed limit check        |<--- pl_speedmode, pl_lnk_cfg -------- u_phy
   +-------------+-------------+
-                | sideband packets (section 4)
+                | adapter sideband packets (section 4)
 ```
 
 Propagation is top-down for destructive states (Adapter LinkError, Disabled,
@@ -185,27 +189,36 @@ LinkReset force both vLSMs) and bottom-up for requests (the ARB/MUX resolves
 the vLSM requests into one Adapter request: Disabled > LinkReset > exit >
 PM when every enabled vLSM is in PM > Active).
 
-## 4. Sideband: both directions
+## 4. Sideband: A to B (B to A is identical)
 
 ```text
-           A -> B                                    B -> A
-       A.u_ctrl                                  B.u_ctrl
-   packet+valid | ^ ready / credit_return    packet+valid | ^ ready / credit_return
-                v |                                       v |
-   +---------------------------------+     +---------------------------------+
-   | A.u_sideband                    |     | B.u_sideband                    |
-   | ucie_sideband_transport         |     | ucie_sideband_transport         |
-   |  u_queue: ucie_sync_fifo 2x128  |     |  u_queue: ucie_sync_fifo 2x128  |
-   |  stage0 -> stage1 (2 clocks)    |     |  stage0 -> stage1 (2 clocks)    |
-   +----------------+----------------+     +----------------+----------------+
-                    v packet + valid                        v packet + valid
-                B.u_ctrl                                A.u_ctrl
+   A.u_ctrl                          A.u_phy
+   adapter messages                  PHY messages (RDI state request/response)
+   srcid 001b, dstid 101b            srcid 010b, dstid 110b
+        | ^ ready/credit_return           | ^ ready
+        v |                               v |
+   +------------------------------------------------+
+   | A.u_sideband : ucie_sideband_transport         |
+   |  u_queue 2x128 --> alternating arbiter <-- PHY |
+   |  stage0 -> stage1 (2 clocks)                   |
+   +-----------------------+------------------------+
+                           v packet + valid (one link)
+   +------------------------------------------------+
+   | B.u_router : ucie_sideband_router              |
+   |  good parity and dstid 110b? ---- yes ---------+--> B.u_phy
+   |  no: u_queue 8x128                             |
+   |   pending --> pl_clk_req; waits for lp_clk_ack |
+   |   when the RDI state is clock gated            |
+   +-----------------------+------------------------+
+                           v packet + valid
+                       B.u_ctrl
 ```
 
-`allow_i` pauses local queue consumption, `drop_i` discards consumed packets,
-and `xor_mask_i` corrupts them. `credit_return_o` returns a local slot when the
-packet leaves the queue; it is not a remote acknowledgment. A test injector
-(`sb_inject_*`) can deliver a packet directly to either controller.
+`allow_i` pauses and `drop_i` discards adapter messages, `phy_allow_i` and
+`phy_drop_i` do the same for PHY messages, and `xor_mask_i` corrupts
+them. `credit_return_o` returns an adapter slot when its packet leaves the
+queue; it is not a remote acknowledgment. The test injector (`sb_inject_*`)
+delivers a packet to either router, so injected packets are routed like real ones.
 
 ## 5. Follow one CXL.io flit from A to B
 
@@ -247,14 +260,17 @@ ucie_cxl_flit_link_top
     +-- u_phy        : ucie_phy_model
     +-- u_mainband   : ucie_mainband_channel   (this endpoint -> peer)
     +-- u_sideband   : ucie_sideband_transport (this endpoint -> peer)
-        +-- u_queue  : ucie_sync_fifo  (sideband, 128 bits x 2)
+    |   +-- u_queue  : ucie_sync_fifo  (adapter TX messages, 128 bits x 2)
+    +-- u_router     : ucie_sideband_router    (this endpoint's receiver)
+        +-- u_queue  : ucie_sync_fifo  (adapter RX messages, 128 bits x 8)
 ```
 
-In total there are **ten FIFO instances** (four TX, four RX, two sideband) and
+In total there are **twelve FIFO instances** (four TX, four RX, two sideband TX,
+two sideband RX) and
 twelve CRC generators: eight in the two Format 4 codecs and four in the 68B
 packers and unpackers. `ucie_flit_pkg.sv` is a
 package of shared types and functions. The link-level testbenches
-(`tb_capability`, `tb_state`, `tb_arbmux`, `tb_almp`, `tb_cxl_link`, `tb_flit68`) include
+(`tb_capability`, `tb_state`, `tb_arbmux`, `tb_almp`, `tb_cxl_link`, `tb_flit68`, `tb_rdi`) include
 `tb/link_harness.svh`, which instantiates the top as `dut`.
 
 ## RTL navigation
@@ -268,10 +284,11 @@ package of shared types and functions. The link-level testbenches
 | Formatting and CRC checks | [ucie_flit_codec.sv](rtl/ucie_flit_codec.sv) |
 | 68B packer and unpacker | [ucie_flit68_tx.sv](rtl/ucie_flit68_tx.sv), [ucie_flit68_rx.sv](rtl/ucie_flit68_rx.sv) |
 | CRC calculation | [ucie_crc_gen.sv](rtl/ucie_crc_gen.sv) |
-| FIFO implementation, reused for all ten queues | [ucie_sync_fifo.v](rtl/ucie_sync_fifo.v) |
+| FIFO implementation, reused for all twelve queues | [ucie_sync_fifo.v](rtl/ucie_sync_fifo.v) |
 | PHY model | [ucie_phy_model.sv](rtl/ucie_phy_model.sv) |
 | Mainband pipeline | [ucie_mainband_channel.sv](rtl/ucie_mainband_channel.sv) |
-| Sideband queue and pipeline | [ucie_sideband_transport.sv](rtl/ucie_sideband_transport.sv) |
+| Sideband transmit queue, arbiter, and pipeline | [ucie_sideband_transport.sv](rtl/ucie_sideband_transport.sv) |
+| Sideband receive router and queue | [ucie_sideband_router.sv](rtl/ucie_sideband_router.sv) |
 | Shared definitions | [ucie_flit_pkg.sv](rtl/ucie_flit_pkg.sv) |
 
 See the [implementation README](README.md) for supported behavior and the

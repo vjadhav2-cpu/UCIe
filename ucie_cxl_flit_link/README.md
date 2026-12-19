@@ -32,13 +32,15 @@ assertion, or watchdog timeout gives a nonzero exit status.
 | --- | --- | --- |
 | `fixtures` | Regenerate fixtures in memory and compare with `tb/fixtures/` | console |
 | `test-codec` | Format 4 codec and CRC unit suite | `build/codec.log` |
-| `test-sideband` | Sideband transport unit suite | `build/sideband.log` |
+| `test-sideband` | Shared sideband link and receive router unit suite | `build/sideband.log` |
+| `test-phy` | PHY-01..09 RDI message rules between two PHYs with scripted adapters, per seed | `build/phy_seed_<seed>.log` |
 | `test-capability` | CAP-01..16 capability negotiation | `build/capability.log` |
 | `test-state` | LSM-01..15 Adapter/RDI/vLSM states and recovery | `build/state.log` |
 | `test-arbmux` | ARB-01..11 arbitration and demultiplexing | `build/arbmux.log` |
 | `test-almp` | ALMP-01..12 ALMP generation, reception, and vLSM handling | `build/almp.log` |
 | `test-link` | Original 41 link cases plus E2E-01..08, per seed | `build/link_seed_<seed>.log` |
 | `test-flit68` | F68-01..12 68B flit mode (Format 2), per seed | `build/flit68_seed_<seed>.log` |
+| `test-rdi` | RDI-01..26 clock/wake handshakes, link presence, speed and width, shared sideband, PHY messages, per seed | `build/rdi_seed_<seed>.log` |
 
 `make test-link SEEDS=42` runs one seed (default `1 7 42 2026`). `make clean`
 deletes generated build artifacts. The [test report](TEST_RESULTS.md) records
@@ -62,7 +64,10 @@ flowchart LR
     R --> RI["Peer CXL.io FDI [0]"]
     R --> RC["Peer cachemem FDI [1]"]
     R -- "ALMP bytes" --> RA["Peer ARB/MUX"]
-    CT["Adapter control<br/>capabilities + Adapter LSM"] <--> SB["Sideband transport"] <--> PC["Peer adapter control"]
+    CT["Adapter control<br/>capabilities + Adapter LSM"] -- "adapter messages" --> SB["One sideband link<br/>alternating arbiter"]
+    P -- "PHY messages" --> SB --> RT["Peer router<br/>by destination"]
+    RT --> PC["Peer adapter control"]
+    RT --> Q
 ```
 
 Both directions run simultaneously. There is no receive-ready signal on FDI or
@@ -71,7 +76,7 @@ RDI mainband; protocol BFMs drain every valid receive beat.
 Defaults: common clock and active-low reset, 512-bit beats, four beats per 256B
 flit (one FDI beat per 68B flit),
 four-entry flit FIFOs per protocol per direction, two-clock mainband latency,
-two-slot sideband transport. Simulation-time parameters on the top module
+two adapter sideband slots and an eight-entry sideband receive queue. Simulation-time parameters on the top module
 (`TIMEOUT_CYCLES`, `VLSM_PMNAK_CYCLES`, `VLSM_PM_TIMEOUT_CYCLES`,
 `ADAPTER_PMNAK_CYCLES`, `PM_HOLDOFF_CYCLES`, `PM_RETRY_CYCLES`, `READY_CYCLES`,
 `RETRAIN_CYCLES`, `LOSS_CYCLES`, `LINKERROR_CYCLES`) default to specification-like
@@ -153,6 +158,7 @@ Top-level FDI arrays are `[endpoint][protocol]`.
 | `fdi_pl_clk_req_o`, `fdi_lp_clk_ack_i` | Clock handshake; leaving Reset or L1 and asserting `rx_active_req` in Reset require it. |
 | `fdi_pl_inband_pres_o`, `fdi_pl_protocol_vld_o` | Negotiation completed; this protocol was negotiated. |
 | `fdi_pl_protocol_flitfmt_o` | Negotiated format while `protocol_vld` is high: 2 = 68B, 4 = 256B. |
+| `fdi_pl_speedmode_o`, `fdi_pl_lnk_cfg_o` | Trained speed and width, forwarded from RDI; held during L1/L2, 0 in Reset. |
 | `fdi_lp_linkerror_i` | Protocol-directed LinkError. |
 
 `trdy` for a new flit requires the interface's vLSM Active, no stall request,
@@ -161,10 +167,60 @@ source must hold valid/irdy and stable data until all four beats are accepted;
 a source bubble mid-flit is a framing error. The common clock never stops; the
 clock/wake handshakes are modeled as protocol handshakes only.
 
-The adapter–PHY RDI carries data/valid/irdy/trdy for TX, data/valid for RX, and
-state request/status. RDI state coupling between the two PHYs (retrain, stall,
-PM agreement, peer loss) is an abstract `link_o/peer_i` bundle, not
-PHY-originated sideband messages.
+The adapter–PHY RDI carries data/valid/irdy/trdy for TX, data/valid for RX,
+state request/status, stall, and these UCIe 1.0 Section 8.1.3/8.1.6 handshakes:
+
+| RDI signals | Behavior |
+| --- | --- |
+| `pl_inband_pres` | Rises after both PHYs trained; falls in Reset, LinkError, and on power removal. The adapter requests Active only while it is high. |
+| `lp_wake_req` / `pl_wake_ack` | Used in Reset, L1, L2, LinkReset, and Disabled: held until the RDI status matches the request, for LinkError, and for sideband transmission. The PHY model ignores adapter requests in these states without it. The adapter always waits for the acknowledgment, which is stricter than required for state requests. |
+| `pl_clk_req` / `lp_clk_ack` | The PHY completes it before raising presence and before leaving Reset, L1, L2, LinkReset, or Disabled, and before giving the adapter a sideband message in one of these states. LinkError directed by the adapter and power removal are exceptions. |
+
+Both are four-phase handshakes with at least one clock between request and
+acknowledgment. Clocks are never actually stopped. The clock handshake is not repeated for
+sideband messages in Active, Retrain, or LinkError, where neither side may be
+clock gated.
+
+**PHY messages.** The two PHYs agree every RDI state change with
+`LinkMgmt.RDI.Req/Rsp.*` sideband messages:
+
+| Change | Messages |
+| --- | --- |
+| Reset or Retrain → Active | Each PHY sends Req.Active after its adapter asked for Active, and answers the peer's request only then. Both answers are needed. |
+| Active → Retrain, LinkReset, Disabled | Stall the adapter, drain, then one request and one response. The responder also stalls and drains before it answers. |
+| Active → L1, L2 | A request and a response in both directions. If the local adapter stays Active for 1 µs the answer is PMNAK; the requester shows Active.PMNAK until its adapter requests Active. |
+| L1 → Retrain, L2 → Reset | Req.Active wakes the peer, which goes through its `pl_clk_req` handshake first. |
+| Any → LinkError | One request; the peer follows and responds. |
+
+A PHY has at most one request open, apart from LinkError. When requests cross,
+both are answered and both sides take the higher state: Disabled, LinkReset,
+Retrain, then PM. No answer within 8 ms gives LinkError; only the Active exchange
+out of Reset may wait longer, for a slow adapter. An impossible or unsupported
+message gives LinkError; an unsolicited response is ignored.
+
+A PM request by the adapter stays until the RDI shows PM, Active.PMNAK, Retrain,
+or LinkError; new work and the peer's LinkReset or Disabled wait until then. A
+refused request is retried after at least 2 µs. The DP waits slightly longer than
+the UP, because with equal times the two could refuse each other forever.
+
+The remaining `link_o/peer_i` bundle carries only power, training done, trainable
+speed and width, and the peer state used to detect a lost link.
+
+**Speed and width.** The PHY reports `pl_speedmode` (0–5: 4, 8, 12, 16, 24,
+32 GT/s) and `pl_lnk_cfg` (1–6: x8 to x256). They are meaningful only in Active
+and Retrain; the PHY model drives a reserved code at other times. The adapter:
+
+- Refuses a link above 8 GT/s with `ERR_MODE` before any capability message,
+  because Flit Mode above 8 GT/s requires retry (Section 3.7). The specification
+  makes the PHY responsible for not training that fast, so this is a safeguard.
+- Raises `ERR_PHY` for a reserved code.
+- Forwards both values on FDI.
+
+In the PHY model the link trains to the lower result of the two sides. Retrain
+can only lower it; a pass through Reset is needed to raise it. `pl_trdy` is
+throttled to match: one 64B beat per clock at x64 and 8 GT/s, every 2 clocks at
+x32, up to every 16 clocks at x8 and 4 GT/s. This models the ratio only, not a
+physical line rate.
 
 ## Capability negotiation
 
@@ -207,6 +263,17 @@ per-message timer; unrelated Stalls do not, and the total exchange deadline is
 never extended. Active entry has its own deadline. Timeouts count only while RDI
 is Active. Each controller has two local sideband credits returned when its
 local transport consumes a packet.
+
+**Shared sideband.** Each chiplet has one sideband transmitter for two sources.
+Adapter messages (`srcid` 001b, `dstid` 101b) wait in a two-entry queue and PHY
+messages (010b, 110b) wait in the PHY; when both wait, they alternate. At the
+receiver, `ucie_sideband_router` keeps packets with good parity and `dstid` 110b
+in the PHY and queues the rest for the adapter. Packets with bad parity or a
+reserved destination also go to the adapter, which refuses them, so nothing is
+dropped silently. PHY messages never wait behind a sleeping adapter. The RDI
+configuration bus is modeled as whole packets, not as 8/16/32-bit
+`lp_cfg`/`pl_cfg` phases, and `lp_cfg_crd` is omitted because the adapter takes
+each message in the clock it is offered.
 
 ## Link states and recovery
 
@@ -266,16 +333,20 @@ A missing PM response times out.
 | 3 | Sideband parity |
 | 4 | Unsupported or out-of-order sideband message |
 | 5 | Negotiation, Active-entry, or PM timeout |
-| 6 | Incompatible capability selection |
+| 6 | Incompatible capability selection, or link speed above 8 GT/s without retry |
 | 7 | RX queue overflow |
-| 8 | Remote LinkError request |
+| 8 | LinkError requested by the peer PHY |
 | 9 | FDI mid-flit source bubble; nonzero data after a 68B PDS |
-| 10 | PHY status lost or illegal RDI transition |
+| 10 | PHY status lost, illegal RDI transition, reserved speed/width code, or unsupported PHY sideband message |
 | 11 | Illegal or unexpected ALMP |
 | 12 | Protocol-directed LinkError (`fdi_lp_linkerror_i`) |
 
-The detecting adapter sends `LinkMgmt.RDI.Req.LinkError`; the peer responds and
-enters LinkError. There is no retry: corrupted work is lost and accounted, not
+The detecting adapter asserts `lp_linkerror`. Its PHY enters LinkError and sends
+`LinkMgmt.RDI.Req.LinkError` once; the peer PHY enters LinkError, responds, and
+its adapter sees the state on `pl_state_sts`. RDI does not carry the cause, so
+code 8 comes from a separate signal standing for the PHY's "Remote LinkError
+received" log bit. Messages still unsent when a PHY leaves LinkError are
+discarded. There is no retry: corrupted work is lost and accounted, not
 replayed.
 
 ## Test controls
@@ -286,10 +357,14 @@ These top-level inputs are simulation controls, not UCIe wires:
 - `arb_weight_i`: WRR weights per endpoint and protocol.
 - `retrain_req_i`, `phy_retrain_i`: adapter- or PHY-initiated Retrain.
 - `error_clear_i`: leave LinkError after minimum residency.
+- `phy_speed_i`, `phy_width_i`: best speed and width each PHY can train to.
+- `phy_wake_hold_i`: delay `pl_wake_ack`; `adapter_clk_hold_i`: delay `lp_clk_ack`.
 - `phy_enable_i`: PHY power; removing it is an abrupt link loss.
 - `rdi_tx_allow_i`: legal local RDI TX stalls.
 - `mainband_xor_i`, `mb_inject_valid_i`/`mb_inject_data_i`: corrupt or inject
   mainband beats after formatting.
+- `sb_phy_allow_i`, `sb_phy_drop_i`: pause or drop PHY sideband messages;
+  `sb_allow_i` and `sb_drop_i` act on adapter messages only.
 - `sb_allow_i`, `sb_drop_i`, `sideband_xor_i`, `sb_inject_valid_i`/`sb_inject_packet_i`:
   pause, drop, corrupt, or inject sideband packets.
 
@@ -321,10 +396,11 @@ the RTL.
 | [rtl/ucie_flit68_tx.sv](rtl/ucie_flit68_tx.sv), [rtl/ucie_flit68_rx.sv](rtl/ucie_flit68_rx.sv) | Format 2 packer and unpacker: byte shifting, CRC, PDS |
 | [rtl/ucie_adapter_datapath.sv](rtl/ucie_adapter_datapath.sv) | FDI assembly, per-protocol queues, ALMP/WRR arbiter, serializer, RX demultiplexer, flush accounting |
 | [rtl/ucie_arbmux.sv](rtl/ucie_arbmux.sv) | vLSMs, ALMP TX/RX, FDI state/handshakes, PM coordination |
-| [rtl/ucie_adapter_ctrl.sv](rtl/ucie_adapter_ctrl.sv) | Capability exchange, Adapter LSM, sideband credits, timers, LinkError |
-| [rtl/ucie_phy_model.sv](rtl/ucie_phy_model.sv) | Behavioral RDI state, readiness, retrain, PM, loss |
+| [rtl/ucie_adapter_ctrl.sv](rtl/ucie_adapter_ctrl.sv) | Capability exchange, Adapter LSM, sideband credits, timers, errors |
+| [rtl/ucie_phy_model.sv](rtl/ucie_phy_model.sv) | Behavioral RDI state machine, PHY message exchange, stall, loss detection |
 | [rtl/ucie_mainband_channel.sv](rtl/ucie_mainband_channel.sv) | Fixed-delay mainband transport and corruption/injection |
-| [rtl/ucie_sideband_transport.sv](rtl/ucie_sideband_transport.sv) | Two local packet slots, credit return, delayed delivery |
+| [rtl/ucie_sideband_transport.sv](rtl/ucie_sideband_transport.sv) | Shared transmit link: two adapter slots, credit return, arbitration with the PHY, delayed delivery |
+| [rtl/ucie_sideband_router.sv](rtl/ucie_sideband_router.sv) | Receive routing by destination, adapter receive queue |
 | [rtl/ucie_cxl_flit_link_top.sv](rtl/ucie_cxl_flit_link_top.sv) | Two endpoints and channel connections |
 | [rtl/ucie_sync_fifo.v](rtl/ucie_sync_fifo.v), [rtl/ucie_crc_gen.sv](rtl/ucie_crc_gen.sv) | Unmodified copies of the original repository building blocks |
 | [tb/reference_pkg.sv](tb/reference_pkg.sv) | Independent reference models |
@@ -333,6 +409,8 @@ the RTL.
 | [tb/tb_capability.sv](tb/tb_capability.sv), [tb/tb_state.sv](tb/tb_state.sv), [tb/tb_arbmux.sv](tb/tb_arbmux.sv), [tb/tb_almp.sv](tb/tb_almp.sv) | Plan suites CAP, LSM, ARB, ALMP |
 | [tb/tb_cxl_link.sv](tb/tb_cxl_link.sv) | Original link cases and E2E scenarios, seeded |
 | [tb/tb_flit68.sv](tb/tb_flit68.sv) | 68B flit mode unit and link cases, seeded |
+| [tb/tb_phy.sv](tb/tb_phy.sv) | Two PHYs with scripted and random adapters |
+| [tb/tb_rdi.sv](tb/tb_rdi.sv) | RDI handshake, speed, and width cases, seeded |
 | [tools/generate_fixtures.py](tools/generate_fixtures.py) | CXL.mem, CXL.io, ALMP, and 68B fixtures with independent decoders |
 
 ## Fixtures
@@ -370,7 +448,9 @@ Not implemented or claimed:
   retimers; L0p; CXL.cache coherence.
 - CXL transactions, credits, enumeration, and a memory backend. BFMs supply
   fixture flits and drive handshakes only.
-- Abstract RDI coupling between PHYs instead of PHY sideband messages; serial
+- PHY error signals (`pl_error`, `pl_cerror`, `pl_nferror`, `pl_trainerror`) and
+  `pl_phyinrecenter`.
+- Training messages and lane supervision between PHYs (abstract `link_o/peer_i`); serial
   sideband and lane training; electrical behavior; CDC and clock gating.
 - Retimer capability is rejected rather than supported.
 

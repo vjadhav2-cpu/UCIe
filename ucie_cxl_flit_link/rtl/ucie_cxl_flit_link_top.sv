@@ -15,7 +15,9 @@ module ucie_cxl_flit_link_top #(
     parameter int READY_CYCLES=8,
     parameter int RETRAIN_CYCLES=16,
     parameter int LOSS_CYCLES=16,
-    parameter int LINKERROR_CYCLES=800000     // 8 ms minimum residency
+    parameter int LINKERROR_CYCLES=800000,    // 8 ms minimum residency
+    parameter int PHY_PMNAK_CYCLES=100,       // 1 us
+    parameter int PHY_TIMEOUT_CYCLES=800000   // 8 ms without a PHY response
 ) (
     input logic clk,rst_n,
     input logic [1:0][1:0][511:0] fdi_lp_data_i,
@@ -30,10 +32,13 @@ module ucie_cxl_flit_link_top #(
     output logic [1:0][1:0] fdi_pl_inband_pres_o,fdi_pl_protocol_vld_o,fdi_pl_rx_active_req_o,
     output logic [1:0][1:0][3:0] fdi_pl_protocol_flitfmt_o, // 2: 68B, 4: 256B; with protocol_vld
     output logic [1:0][1:0] fdi_pl_stallreq_o,fdi_pl_wake_ack_o,fdi_pl_clk_req_o,
+    output logic [1:0][1:0][2:0] fdi_pl_speedmode_o,fdi_pl_lnk_cfg_o,
     input logic [1:0][63:0] adapter_caps_i,cxl_caps_i,
     input logic [1:0][1:0][3:0] arb_weight_i,
-    input logic [1:0] retrain_req_i,error_clear_i,
+    input logic [1:0] retrain_req_i,error_clear_i,phy_wake_hold_i,adapter_clk_hold_i,
+    input logic [1:0][2:0] phy_speed_i,phy_width_i, // best speed/width each PHY can train to
     input logic [1:0] phy_enable_i,rdi_tx_allow_i,phy_retrain_i,sb_allow_i,sb_drop_i,
+    input logic [1:0] sb_phy_allow_i,sb_phy_drop_i, // the same for PHY messages
     input logic [1:0][511:0] mainband_xor_i,
     input logic [1:0] mb_inject_valid_i,
     input logic [1:0][511:0] mb_inject_data_i,
@@ -63,15 +68,24 @@ module ucie_cxl_flit_link_top #(
     logic [1:0] tx_valid,tx_irdy,tx_ready,rx_valid,line_valid,arriving_valid,channel_valid;
     logic [1:0][3:0] rdi_req,rdi_sts;
     logic [1:0] rdi_linkerror,rdi_stallreq,rdi_stallack;
-    logic [1:0][10:0] phy_link;
-    sb_packet_t sb_tx[2],sb_rx[2];
-    logic [1:0] sb_tx_valid,sb_tx_ready,sb_rx_valid,sb_credit_return;
+    logic [1:0] rdi_inband,rdi_clk_req,rdi_clk_ack,rdi_wake_req,rdi_wake_ack;
+    logic [1:0][2:0] rdi_speedmode,rdi_lnk_cfg;
+    logic [1:0][11:0] phy_link;
+    // Sideband: Adapter and PHY transmit into one link per direction; the far
+    // PHY routes by destination (sb_link -> sb_rx for the Adapter, or sb_phy_rx).
+    sb_packet_t sb_tx[2],sb_phy_tx[2],sb_link[2],sb_rx[2],sb_phy_rx[2];
+    logic [1:0] sb_tx_valid,sb_tx_ready,sb_credit_return,sb_phy_tx_valid,sb_phy_tx_ready;
+    logic [1:0] sb_link_valid,sb_rx_valid,sb_phy_rx_valid,sb_rx_pending,sb_rx_awake,sb_rx_overflow;
+    logic [1:0] linkerror_remote;
     error_t dp_fault[2],am_fault[2],error_code[2],first_code[2];
     for (genvar e=0;e<2;e++) begin : gen_endpoint
         logic [3:0] upper_req;
         logic tx_block,mb_tx_open,mb_rx_open,abort,negotiated,almp_tx_valid,almp_tx_taken;
         logic almp_rx_valid,mb_tx_idle,flit68;
         logic [3:0] format_q;
+        logic [2:0] speedmode,lnk_cfg;
+        assign fdi_pl_speedmode_o[e]={2{speedmode}};
+        assign fdi_pl_lnk_cfg_o[e]={2{lnk_cfg}};
         logic [31:0] almp_tx_bytes,almp_rx_bytes;
         logic [1:0] tx_open,tx_eligible,rx_open,discard,almp_rx_mode,tx_boundary,tx_empty,rx_empty;
         logic [1:0][3:0] pm_phase;
@@ -94,7 +108,13 @@ module ucie_cxl_flit_link_top #(
             .PM_NAK_CYCLES(ADAPTER_PMNAK_CYCLES),.PM_HOLDOFF_CYCLES(PM_HOLDOFF_CYCLES),
             .PM_RETRY_CYCLES(PM_RETRY_CYCLES)) u_ctrl (
             .clk(clk),.rst_n(rst_n),.adapter_caps_i(adapter_caps_i[e]),.cxl_caps_i(cxl_caps_i[e]),
-            .rdi_state_sts_i(rdi_sts[e]),.rdi_state_req_o(rdi_req[e]),
+            .rdi_state_sts_i(rdi_sts[e]),.linkerror_remote_i(linkerror_remote[e]),
+            .rdi_state_req_o(rdi_req[e]),
+            .rdi_inband_pres_i(rdi_inband[e]),.rdi_clk_req_i(rdi_clk_req[e]),
+            .clk_hold_i(adapter_clk_hold_i[e]),.rdi_clk_ack_o(rdi_clk_ack[e]),.rdi_wake_req_o(rdi_wake_req[e]),
+            .rdi_wake_ack_i(rdi_wake_ack[e]),
+            .rdi_speedmode_i(rdi_speedmode[e]),.rdi_lnk_cfg_i(rdi_lnk_cfg[e]),
+            .speedmode_o(speedmode),.lnk_cfg_o(lnk_cfg),
             .rdi_linkerror_o(rdi_linkerror[e]),.upper_req_i(upper_req),
             .upper_fault_i(am_fault[e]),.datapath_fault_i(dp_fault[e]),
             .retrain_req_i(retrain_req_i[e]),.error_clear_i(error_clear_i[e]),
@@ -105,8 +125,7 @@ module ucie_cxl_flit_link_top #(
             .error_o(error_code[e]),.first_error_o(first_code[e]),
             .sb_packet_o(sb_tx[e]),.sb_valid_o(sb_tx_valid[e]),.sb_ready_i(sb_tx_ready[e]),
             .sb_credit_return_i(sb_credit_return[e]),
-            .sb_packet_i(sb_inject_valid_i[e] ? sb_inject_packet_i[e] : sb_rx[e]),
-            .sb_valid_i(sb_rx_valid[e] || sb_inject_valid_i[e]),
+            .sb_packet_i(sb_rx[e]),.sb_valid_i(sb_rx_valid[e]),
             .sb_credits_o(sb_credits_o[e]),.sb_tx_count_o(sb_tx_count_o[e]),
             .sb_rx_count_o(sb_rx_count_o[e])
         );
@@ -157,8 +176,14 @@ module ucie_cxl_flit_link_top #(
             .rx_partial_count_o(rx_partial_count_o[e])
         );
         ucie_phy_model #(.READY_CYCLES(READY_CYCLES),.RETRAIN_CYCLES(RETRAIN_CYCLES),
-            .LOSS_CYCLES(LOSS_CYCLES),.LINKERROR_CYCLES(LINKERROR_CYCLES)) u_phy (
+            .LOSS_CYCLES(LOSS_CYCLES),.LINKERROR_CYCLES(LINKERROR_CYCLES),
+            .PM_NAK_CYCLES(PHY_PMNAK_CYCLES),.HS_TIMEOUT_CYCLES(PHY_TIMEOUT_CYCLES)) u_phy (
             .clk(clk),.rst_n(rst_n),.enable_i(phy_enable_i[e]),.tx_allow_i(rdi_tx_allow_i[e]),
+            .wake_hold_i(phy_wake_hold_i[e]),.lp_wake_req_i(rdi_wake_req[e]),
+            .lp_clk_ack_i(rdi_clk_ack[e]),.pl_wake_ack_o(rdi_wake_ack[e]),
+            .pl_clk_req_o(rdi_clk_req[e]),.pl_inband_pres_o(rdi_inband[e]),
+            .speed_i(phy_speed_i[e]),.width_i(phy_width_i[e]),
+            .pl_speedmode_o(rdi_speedmode[e]),.pl_lnk_cfg_o(rdi_lnk_cfg[e]),
             .retrain_i(phy_retrain_i[e]),.lp_state_req_i(rdi_req[e]),
             .lp_linkerror_i(rdi_linkerror[e]),.pl_state_sts_o(rdi_sts[e]),
             .pl_stallreq_o(rdi_stallreq[e]),.lp_stallack_i(rdi_stallack[e]),
@@ -166,6 +191,11 @@ module ucie_cxl_flit_link_top #(
             .pl_data_o(rx_data[e]),.pl_valid_o(rx_valid[e]),
             .channel_data_o(line_data[e]),.channel_valid_o(line_valid[e]),
             .channel_data_i(arriving_data[e]),.channel_valid_i(arriving_valid[e]),
+            .sb_packet_i(sb_phy_rx[e]),.sb_valid_i(sb_phy_rx_valid[e]),
+            .sb_fault_i(sb_rx_overflow[e]),.sb_packet_o(sb_phy_tx[e]),
+            .sb_valid_o(sb_phy_tx_valid[e]),.sb_ready_i(sb_phy_tx_ready[e]),
+            .sb_pending_i(sb_rx_pending[e]),.sb_adapter_awake_o(sb_rx_awake[e]),
+            .linkerror_remote_o(linkerror_remote[e]),
             .link_o(phy_link[e]),.peer_i(phy_link[1-e])
         );
         ucie_mainband_channel u_mainband (
@@ -179,11 +209,24 @@ module ucie_cxl_flit_link_top #(
             .clk(clk),.rst_n(rst_n),.allow_i(sb_allow_i[e]),.drop_i(sb_drop_i[e]),
             .packet_i(sb_tx[e]),.valid_i(sb_tx_valid[e]),.ready_o(sb_tx_ready[e]),
             .credit_return_o(sb_credit_return[e]),.xor_mask_i(sideband_xor_i[e]),
-            .packet_o(sb_rx[1-e]),.valid_o(sb_rx_valid[1-e])
+            .phy_packet_i(sb_phy_tx[e]),.phy_valid_i(sb_phy_tx_valid[e]),
+            .phy_allow_i(sb_phy_allow_i[e]),.phy_drop_i(sb_phy_drop_i[e]),
+            .phy_ready_o(sb_phy_tx_ready[e]),
+            .packet_o(sb_link[1-e]),.valid_o(sb_link_valid[1-e])
+        );
+        // Sideband injector at this endpoint's receiver (negative tests).
+        ucie_sideband_router u_router (
+            .clk(clk),.rst_n(rst_n),
+            .packet_i(sb_inject_valid_i[e] ? sb_inject_packet_i[e] : sb_link[e]),
+            .valid_i(sb_link_valid[e] || sb_inject_valid_i[e]),
+            .adapter_awake_i(sb_rx_awake[e]),.pending_o(sb_rx_pending[e]),
+            .overflow_o(sb_rx_overflow[e]),
+            .adapter_packet_o(sb_rx[e]),.adapter_valid_o(sb_rx_valid[e]),
+            .phy_packet_o(sb_phy_rx[e]),.phy_valid_o(sb_phy_rx_valid[e])
         );
         assign wire_data_o[e]=line_data[e] ^ mainband_xor_i[e];
         assign wire_valid_o[e]=line_valid[e];
-        assign sb_wire_packet_o[e]=sb_rx[1-e];
-        assign sb_wire_valid_o[e]=sb_rx_valid[1-e];
+        assign sb_wire_packet_o[e]=sb_link[1-e];
+        assign sb_wire_valid_o[e]=sb_link_valid[1-e];
     end
 endmodule

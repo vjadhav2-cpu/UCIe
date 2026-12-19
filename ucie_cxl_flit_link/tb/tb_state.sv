@@ -176,7 +176,7 @@ initial begin
         traffic_all(8);
         inject_sb(1,ref_sb_packet(0,1,8'h0a,0,0,1));
         expect_error(1,ERR_REMOTE,0);
-        `WAIT_UNTIL(txlog_has(1,8'h02,8'h0a), 100, "LinkError response")
+        `WAIT_UNTIL(count_phy(1,8'h02,8'h0a)>0, 100, "LinkError response")
         reconcile(1); recover_from_error(); traffic_all(4); finish_good();
         start_case("LSM-07_linkerror_in_L1");
         set_goals(ST_L1);

@@ -306,8 +306,16 @@ module ucie_adapter_datapath #(
     end
     assert property (@(posedge clk) disable iff(!rst_n || abort_i)
         rdi_lp_valid_o && !rdi_pl_trdy_i |=>
-        rdi_lp_valid_o && $stable(rdi_lp_data_o) && $stable(cur_owner))
-        else $fatal(1,"RDI source changed a stalled transfer or its owner");
+        rdi_lp_valid_o && $stable(rdi_lp_data_o))
+        else $fatal(1,"RDI source changed a stalled transfer");
+    // Format 2 filler beats (tail flush, PDS, zeros) have no arbitration owner,
+    // and no flit may be merged into them while they are stalled.
+    assert property (@(posedge clk) disable iff(!rst_n || abort_i)
+        rdi_lp_valid_o && !rdi_pl_trdy_i && (busy || grant) |=> busy && $stable(cur_owner))
+        else $fatal(1,"RDI owner changed during a stalled transfer");
+    assert property (@(posedge clk) disable iff(!rst_n || abort_i)
+        rdi_lp_valid_o && !rdi_pl_trdy_i && !(busy || grant) |=> !(busy || grant))
+        else $fatal(1,"Flit merged into a stalled filler beat");
     assert property (@(posedge clk) disable iff(!rst_n)
         stallack |-> !rdi_lp_valid_o)
         else $fatal(1,"RDI valid asserted while lp_stallack");

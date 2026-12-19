@@ -35,8 +35,10 @@ logic [1:0][1:0] fdi_pl_inband_pres_o,fdi_pl_protocol_vld_o,fdi_pl_rx_active_req
 logic [1:0][1:0] fdi_pl_stallreq_o,fdi_pl_wake_ack_o,fdi_pl_clk_req_o;
 logic [1:0][63:0] adapter_caps_i,cxl_caps_i;
 logic [1:0][1:0][3:0] arb_weight_i='0;
-logic [1:0] retrain_req_i=0,error_clear_i=0;
-logic [1:0] phy_enable_i=3,rdi_tx_allow_i=3,phy_retrain_i=0,sb_allow_i=3,sb_drop_i=0;
+logic [1:0] retrain_req_i=0,error_clear_i=0,phy_wake_hold_i=0,adapter_clk_hold_i=0;
+logic [1:0][2:0] phy_speed_i='{default:3'd1},phy_width_i='{default:3'd4};
+logic [1:0][1:0][2:0] fdi_pl_speedmode_o,fdi_pl_lnk_cfg_o;
+logic [1:0] phy_enable_i=3,rdi_tx_allow_i=3,phy_retrain_i=0,sb_allow_i=3,sb_drop_i=0,sb_phy_allow_i=3,sb_phy_drop_i=0;
 logic [1:0][511:0] mainband_xor_i='0;
 logic [1:0] mb_inject_valid_i=0;
 logic [1:0][511:0] mb_inject_data_i='0;
@@ -61,7 +63,8 @@ assign fdi_lp_irdy_i=fdi_lp_valid_i;
 ucie_cxl_flit_link_top #(.TIMEOUT_CYCLES(T_TIMEOUT),.VLSM_PMNAK_CYCLES(T_VLSM_NAK),
     .VLSM_PM_TIMEOUT_CYCLES(T_VLSM_PMTO),.ADAPTER_PMNAK_CYCLES(T_AD_NAK),
     .PM_HOLDOFF_CYCLES(T_HOLDOFF),.PM_RETRY_CYCLES(T_RETRY),.READY_CYCLES(T_READY),
-    .RETRAIN_CYCLES(T_RETRAIN),.LOSS_CYCLES(T_LOSS),.LINKERROR_CYCLES(T_LERR)) dut(.*);
+    .RETRAIN_CYCLES(T_RETRAIN),.LOSS_CYCLES(T_LOSS),.LINKERROR_CYCLES(T_LERR),
+    .PHY_PMNAK_CYCLES(T_AD_NAK),.PHY_TIMEOUT_CYCLES(3000)) dut(.*);
 
 typedef logic [2047:0] fl_t;
 // Negotiated format by the reference truth table (Table 16).
@@ -131,11 +134,14 @@ int stall_beat[2],stall_len[2],stall_left[2];
 bit stall_was[2];
 bit stall_done[2];
 bit saw_trdy;
+bit seen_r[2][16];                // RDI states visited since clear_seen()
 bit seen_a[2][16];                // Adapter states visited since clear_seen()
 task automatic clear_seen();
-    for (int e=0;e<2;e++) for (int s=0;s<16;s++) seen_a[e][s]=0;
+    for (int e=0;e<2;e++) for (int s=0;s<16;s++) begin seen_a[e][s]=0; seen_r[e][s]=0; end
 endtask                     // any FDI trdy/valid seen since last clear
 string case_name="reset";
+logic [1:0][3:0] grant_state[2];
+bit beat_waiting[2];
 // ---- Format 2 wire monitor state (per direction) ----
 logic [7:0] wq[2][$];             // bytes received and not yet parsed
 int zero_left[2];                  // all-zero beats still owed after a PDS
@@ -148,7 +154,8 @@ typedef struct {int cyc; bit req; logic [3:0] st; logic [3:0] tgt; logic [7:0] m
 almp_ev_t almp_log[2][$];
 typedef struct {int cyc; logic [127:0] pkt;} sb_ev_t;
 sb_ev_t sb_log[2][$];
-sb_ev_t sb_txlog[2][$];          // packets accepted by each transport (before drop)
+sb_ev_t sb_txlog[2][$];          // Adapter packets accepted by each transport (before drop)
+sb_ev_t phy_log[2][$],phy_txlog[2][$]; // the same for PHY messages
 int grant_log[2][$];             // per direction: 0 io, 1 cm, 2 ALMP, 3 NOP
 int grant_cyc[2][$];
 int nop_wire[2];
@@ -168,7 +175,7 @@ task automatic reset_scoreboards();
             have_cur[e][p]=0; beat[e][p]=0; next_index[e][p]=0; pmnak_seen[e][p]=0;
             base_txf[e][p]=0; base_rxf[e][p]=0; base_rxg[e][p]=0; base_wire[e][p]=0;
         end
-        almp_log[e].delete(); sb_log[e].delete(); sb_txlog[e].delete(); grant_log[e].delete(); grant_cyc[e].delete();
+        almp_log[e].delete(); sb_log[e].delete(); sb_txlog[e].delete(); phy_log[e].delete(); phy_txlog[e].delete(); grant_log[e].delete(); grant_cyc[e].delete();
         wq[e].delete(); zero_left[e]=0; hdr_seen[e]=0; beats68[e]=0; pds_wire[e]=0; flits68[e]=0;
         err68_at[e]=-1; err68_mask[e]='0;
         w_idx[e]=0; nop_wire[e]=0; alteration[e]='0; alt_pending[e]=0; rx_beats[e]=0;
@@ -291,6 +298,7 @@ always @(posedge clk) begin
                 in_idx[e][p]=0; out_idx[e][p]=0;
                 prev_v[e][p]=ST_RESET;
             end
+            beat_waiting[e]=0;
             w_idx[e]=0; wq[e].delete(); zero_left[e]=0; hdr_seen[e]=0; prev_a[e]=ST_RESET; prev_r[e]=ST_RESET; prev2_a[e]=ST_RESET; prev2_r[e]=ST_RESET;
         end
         assert(fdi_pl_trdy_o==0 && fdi_pl_valid_o==0 && wire_valid_o==0)
@@ -327,6 +335,10 @@ always @(posedge clk) begin
                 in_idx[e][p]=(in_idx[e][p]+1)%4;
             end
             // ---- wire monitor for direction e (independent decode) -------------
+            // vLSM states when the current beat was first presented on RDI: a
+            // granted flit may wait for a slow link and must still complete.
+            if (!beat_waiting[e]) grant_state[e]=fdi_pl_state_sts_o[e];
+            beat_waiting[e]=dut.tx_valid[e] && !wire_valid_o[e];
             if (is68(e)) monitor68(e);
             else if (wire_valid_o[e]) begin
                 fl_t full,orig,wanted;
@@ -335,7 +347,7 @@ always @(posedge clk) begin
                 if (w_idx[e]==0) begin
                     pid=wire_data_o[e][7:6]^alteration[e][7:6];
                     if (check_hierarchy && pid inside {PID_IO,PID_CM})
-                        assert(fdi_pl_state_sts_o[e][pid==PID_IO ? 0 : 1]==ST_ACTIVE)
+                        assert(grant_state[e][pid==PID_IO ? 0 : 1]==ST_ACTIVE)
                             else $fatal(1,"%s: user flit from %0d granted outside vLSM Active",case_name,e);
                     if (check_hierarchy && pid==PID_ALMP)
                         assert(mainband_open_o[e]) else $fatal(1,"%s: ALMP before mainband open",case_name);
@@ -390,12 +402,16 @@ always @(posedge clk) begin
                 sb_ev_t ev; ev.cyc=cycle; ev.pkt=dut.sb_tx[e];
                 sb_txlog[e].push_back(ev);
             end
+            if (dut.sb_phy_tx_valid[e] && dut.sb_phy_tx_ready[e]) begin
+                sb_ev_t ev; ev.cyc=cycle; ev.pkt=dut.sb_phy_tx[e];
+                phy_txlog[e].push_back(ev);
+            end
             if (sb_wire_valid_o[e]) begin
                 sb_ev_t ev; ev.cyc=cycle; ev.pkt=sb_wire_packet_o[e];
-                sb_log[e].push_back(ev);
+                if (ev.pkt[58:56]==6) phy_log[e].push_back(ev); else sb_log[e].push_back(ev);
             end
             // ---- state hierarchy, coverage and invariants ------------------------
-            seen_a[e][adapter_state_o[e]]=1;
+            seen_a[e][adapter_state_o[e]]=1; seen_r[e][rdi_state_o[e]]=1;
             // Reported format: the reference result, held until vld drops.
             if (negotiated_o[e]) want_fmt[e]=4'(ref_format(ref_unpack(fin_adapter_o[e]),fin_cxl_o[e]));
             for (int p=0;p<2;p++)
@@ -489,7 +505,7 @@ task automatic monitor68(input int e);
                     assert(wq[e][0][5:0]==0 && wq[e][1]==0)
                         else $fatal(1,"%s: 68B header %h %h from %0d",case_name,wq[e][0],wq[e][1],e);
                     if (check_hierarchy && pid inside {PID_IO,PID_CM})
-                        assert(fdi_pl_state_sts_o[e][pid==PID_IO ? 0 : 1]==ST_ACTIVE)
+                        assert(grant_state[e][pid==PID_IO ? 0 : 1]==ST_ACTIVE)
                             else $fatal(1,"%s: user flit from %0d granted outside vLSM Active",case_name,e);
                     if (check_hierarchy && pid==PID_ALMP)
                         assert(mainband_open_o[e]) else $fatal(1,"%s: ALMP before mainband open",case_name);
@@ -528,6 +544,144 @@ task automatic monitor68(input int e);
             else $fatal(1,"%s: open 68B stream idled from %0d",case_name,e);
 endtask
 
+// ---------------- RDI handshake rules (UCIe 1.0 8.1.3, 8.1.6) -------------------
+// Runs in every link-level suite. Index 1 of each history is the older sample.
+typedef struct packed {logic sr,sa,wr,wa,cr,ca,ip,en; logic [3:0] st,rq;} rdi_s_t;
+rdi_s_t rh[2][2];
+bit rdi_rand_hold,phy_sb_random;
+always @(negedge clk) if (phy_sb_random)
+    for (int e=0;e<2;e++) sb_phy_allow_i[e]=(random_word()&3)==0;
+int n_wake[2],n_clk[2],n_sb_gated[2];
+always @(negedge clk) if (rdi_rand_hold)
+    for (int e=0;e<2;e++) begin
+        phy_wake_hold_i[e]=(random_word()&7)!=0; adapter_clk_hold_i[e]=(random_word()&7)!=0;
+    end
+always @(posedge clk) for (int e=0;e<2;e++) begin
+    rdi_s_t n;
+    n='{sr:dut.rdi_stallreq[e],sa:dut.rdi_stallack[e],wr:dut.rdi_wake_req[e],wa:dut.rdi_wake_ack[e],cr:dut.rdi_clk_req[e],ca:dut.rdi_clk_ack[e],
+        ip:dut.rdi_inband[e],en:phy_enable_i[e],st:rdi_state_o[e],rq:dut.rdi_req[e]};
+    if (!rst_n) begin rh[e][0]='0; rh[e][1]='0; n_wake[e]=0; n_clk[e]=0; n_sb_gated[e]=0; end
+    else begin
+        automatic rdi_s_t q=rh[e][0],q2=rh[e][1];
+        automatic bit pwr=n.en && q.en && q2.en;       // ignore abrupt power removal
+        if (n.wa && !q.wa) begin
+            n_wake[e]++;
+            assert(q.wr && q2.wr) else $fatal(1,"%s: pl_wake_ack without a bubble",case_name);
+        end
+        if (n.ca && !q.ca) begin
+            n_clk[e]++;
+            assert(q.cr && q2.cr) else $fatal(1,"%s: lp_clk_ack without a bubble",case_name);
+        end
+        if (n.sr && !q.sr) assert(!q.sa) else $fatal(1,"%s: pl_stallreq rose before lp_stallack fell",case_name);
+        if (!n.sr && q.sr) assert(q.sa) else $fatal(1,"%s: pl_stallreq fell before lp_stallack",case_name);
+        if (n.sa && !q.sa) assert(q.sr) else $fatal(1,"%s: lp_stallack without pl_stallreq",case_name);
+        if (!n.sa && q.sa) assert(!q.sr) else $fatal(1,"%s: lp_stallack fell before pl_stallreq",case_name);
+        if (q.st==ST_ACTIVE && n.st inside {ST_RETRAIN,ST_L1,ST_L2,ST_LINKRESET,ST_DISABLED})
+            assert(q.sr && q.sa) else $fatal(1,"%s: RDI left Active for %s without a stall",case_name,sname(n.st));
+        if (q.st==ST_ACTIVE && q.rq inside {ST_L1,ST_L2} && n.st==ST_ACTIVE)
+            assert(n.rq==q.rq) else $fatal(1,"%s: PM request changed before it was resolved",case_name);
+        if (n.wr && !q.wr) assert(!q.wa) else $fatal(1,"%s: lp_wake_req rose before pl_wake_ack fell",case_name);
+        if (!n.wr && q.wr) assert(q.wa) else $fatal(1,"%s: lp_wake_req fell before pl_wake_ack",case_name);
+        if (!n.wa && q.wa) assert(!q.wr) else $fatal(1,"%s: pl_wake_ack fell before lp_wake_req",case_name);
+        if (n.cr && !q.cr) assert(!q.ca) else $fatal(1,"%s: pl_clk_req rose before lp_clk_ack fell",case_name);
+        if (!n.cr && q.cr) assert(q.ca) else $fatal(1,"%s: pl_clk_req fell before lp_clk_ack",case_name);
+        if (!n.ca && q.ca) assert(!q.cr) else $fatal(1,"%s: lp_clk_ack fell before pl_clk_req",case_name);
+        if (q.st inside {ST_RESET,ST_L1,ST_L2} && n.st!=q.st && n.st!=ST_LINKERROR && pwr)
+            assert(q.cr && q.ca) else $fatal(1,"%s: RDI left %s without pl_clk_req handshake",case_name,sname(q.st));
+        if (n.st==ST_RESET && q.st==ST_RESET && n.rq==ST_ACTIVE && q.rq!=ST_ACTIVE)
+            assert(q.ip && q.wr && q.wa && q.rq==ST_NOP)
+                else $fatal(1,"%s: Active requested in Reset without presence, wake and NOP",case_name);
+        if (n.st inside {ST_ACTIVE,ST_RETRAIN,ST_L1,ST_L2} && pwr)
+            assert(n.ip) else $fatal(1,"%s: pl_inband_pres low in %s",case_name,sname(n.st));
+        if (n.ip && !q.ip) assert(q.cr && q.ca)
+            else $fatal(1,"%s: pl_inband_pres rose without clock handshake",case_name);
+        if (dut.sb_tx_valid[e] && dut.sb_tx_ready[e] && gated_state(n.st)) begin
+            n_sb_gated[e]++;
+            assert(n.wr && n.wa) else $fatal(1,"%s: sideband sent in %s without wake",case_name,sname(n.st));
+        end
+        rh[e][1]=q; rh[e][0]=n;
+    end
+end
+
+// ---------------- shared sideband: who sends, who receives ------------------------
+// Reference for routing, computed from raw bits: good parity and dstid 110b go
+// to the PHY in the same clock; all else reaches the Adapter once and in order.
+sb_packet_t sb_exp[2][$];
+int n_sb_rx_gated[2],n_sb_to_phy[2];
+always @(posedge clk) for (int e=0;e<2;e++) begin
+    automatic sb_packet_t p=sb_inject_valid_i[e] ? sb_inject_packet_i[e] : sb_wire_packet_o[1-e];
+    automatic bit v=sb_inject_valid_i[e] || sb_wire_valid_o[1-e];
+    automatic bit phy=($countones(p[62:0])%2)==0 && ($countones(p[127:63])%2)==0 && p[58:56]==6;
+    if (!rst_n) begin sb_exp[e].delete(); n_sb_rx_gated[e]=0; n_sb_to_phy[e]=0; end
+    else begin
+        if (dut.sb_rx_valid[e]) begin
+            assert(sb_exp[e].size()>0 && dut.sb_rx[e]===sb_exp[e][0])
+                else $fatal(1,"%s: Adapter %0d got a wrong or unexpected sideband message",case_name,e);
+            void'(sb_exp[e].pop_front());
+            if (gated_state(rdi_state_o[e])) begin
+                n_sb_rx_gated[e]++;
+                assert(dut.rdi_clk_req[e] && dut.rdi_clk_ack[e])
+                    else $fatal(1,"%s: sideband given to a sleeping Adapter in %s",case_name,sname(rdi_state_o[e]));
+            end
+        end else if (!gated_state(rdi_state_o[e])) assert(sb_exp[e].size()==0)
+            else $fatal(1,"%s: sideband held back from an awake Adapter",case_name);
+        assert(dut.sb_phy_rx_valid[e]==(v && phy) && (!(v && phy) || dut.sb_phy_rx[e]===p))
+            else $fatal(1,"%s: PHY sideband routing at %0d",case_name,e);
+        if (v && phy) n_sb_to_phy[e]++;
+        if (v && !phy) sb_exp[e].push_back(p);
+        assert(!dut.sb_rx_overflow[e]) else $fatal(1,"%s: sideband receive overflow",case_name);
+        if (dut.sb_tx_valid[e]) assert(dut.sb_tx[e][31:29]==1 && dut.sb_tx[e][58:56]==5)
+            else $fatal(1,"%s: Adapter sent a message that is not its own",case_name);
+        if (dut.sb_phy_tx_valid[e]) assert(dut.sb_phy_tx[e][31:29]==2 && dut.sb_phy_tx[e][58:56]==6)
+            else $fatal(1,"%s: PHY sent a message that is not its own",case_name);
+    end
+end
+
+// ---------------- trained speed and width ------------------------------------------
+// Reference: lower of both sides at Reset exit; Retrain may only lower it.
+// Beat spacing uses plain arithmetic: 64B at lanes*GT/8 bytes per clock-unit.
+int ref_spd[2],ref_wid[2],since_beat[2];
+logic [3:0] spd_prev[2];
+logic [1:0][2:0] spd_q='{default:3'd1},wid_q='{default:3'd4}; // values seen by the last clock edge
+function automatic int lo(input int a,b); return a<b ? a : b; endfunction
+function automatic int ref_clocks(input int s,w);
+    int lanes,gt,n;
+    lanes=w==1 ? 8 : w==2 ? 16 : w==3 ? 32 : w==4 ? 64 : w==5 ? 128 : 256;
+    gt=s==0 ? 4 : 8;
+    n=(64*8)/(lanes*gt);
+    return n<1 ? 1 : n;
+endfunction
+always @(posedge clk) begin
+    for (int e=0;e<2;e++) begin
+        if (!rst_n) begin ref_spd[e]=0; ref_wid[e]=0; since_beat[e]=1000; spd_prev[e]=ST_RESET; end
+        else begin
+            automatic logic [3:0] s=rdi_state_o[e];
+            if (s==ST_ACTIVE && spd_prev[e]==ST_RESET) begin
+                ref_spd[e]=lo(int'(spd_q[0]),int'(spd_q[1])); ref_wid[e]=lo(int'(wid_q[0]),int'(wid_q[1]));
+            end else if (s==ST_ACTIVE && spd_prev[e]==ST_RETRAIN) begin
+                ref_spd[e]=lo(ref_spd[e],lo(int'(spd_q[0]),int'(spd_q[1])));
+                ref_wid[e]=lo(ref_wid[e],lo(int'(wid_q[0]),int'(wid_q[1])));
+            end
+            if (s inside {ST_ACTIVE,ST_RETRAIN})
+                assert(int'(dut.rdi_speedmode[e])==ref_spd[e] && int'(dut.rdi_lnk_cfg[e])==ref_wid[e])
+                    else $fatal(1,"%s: RDI speed/width %0d/%0d expected %0d/%0d",case_name,
+                        dut.rdi_speedmode[e],dut.rdi_lnk_cfg[e],ref_spd[e],ref_wid[e]);
+            for (int p=0;p<2;p++) if (fdi_pl_state_sts_o[e][p] inside {ST_ACTIVE,ST_L1,ST_L2} &&
+                    s==spd_prev[e] && s!=ST_RESET)
+                assert(int'(fdi_pl_speedmode_o[e][p])==ref_spd[e] && int'(fdi_pl_lnk_cfg_o[e][p])==ref_wid[e])
+                    else $fatal(1,"%s: FDI speed/width",case_name);
+            since_beat[e]++;
+            if (wire_valid_o[e]) begin
+                assert(since_beat[e]>=ref_clocks(ref_spd[e],ref_wid[e]))
+                    else $fatal(1,"%s: beat after %0d clocks exceeds the link rate",case_name,since_beat[e]);
+                since_beat[e]=0;
+            end
+            spd_prev[e]=s;
+        end
+    end
+    spd_q=phy_speed_i; wid_q=phy_width_i;
+end
+
 // ---------------- helper tasks -------------------------------------------------
 task automatic tick(int n=1);
     repeat(n) @(negedge clk);
@@ -547,9 +701,10 @@ task automatic defaults();
             arb_weight_i[e][p]=4'd1;
         end
     end
-    phy_enable_i=3; rdi_tx_allow_i=3; phy_retrain_i=0; sb_allow_i=3; sb_drop_i=0;
+    phy_enable_i=3; rdi_tx_allow_i=3; phy_retrain_i=0; sb_allow_i=3; sb_drop_i=0; sb_phy_allow_i=3; sb_phy_drop_i=0;
     mainband_xor_i='0; mb_inject_valid_i=0; sideband_xor_i='0; sb_inject_valid_i=0;
-    retrain_req_i=0; error_clear_i=0; fdi_lp_linkerror_i='0; check_hierarchy=1;
+    retrain_req_i=0; error_clear_i=0; phy_wake_hold_i=0; adapter_clk_hold_i=0;
+    phy_speed_i='{default:3'd1}; phy_width_i='{default:3'd4}; fdi_lp_linkerror_i='0; check_hierarchy=1;
 endtask
 function automatic bit all_active(input bit with_cm=1);
     for (int e=0;e<2;e++) begin
@@ -664,7 +819,14 @@ function automatic int count_sb(input int dir,input logic [7:0] code,input logic
     foreach (sb_log[dir][i]) if (sb_log[dir][i].pkt[23:16]==code && sb_log[dir][i].pkt[39:32]==sub) n++;
     return n;
 endfunction
+function automatic int count_phy(input int dir,input logic [7:0] code,input logic [7:0] sub);
+    int n=0;
+    foreach (phy_log[dir][i]) if (phy_log[dir][i].pkt[23:16]==code && phy_log[dir][i].pkt[39:32]==sub) n++;
+    return n;
+endfunction
+// The injector replaces the packet arriving in the same clock: pick a free one.
 task automatic inject_sb(input int e,input sb_packet_t pkt);
+    while (sb_wire_valid_o[1-e]) tick();
     sb_inject_packet_i[e]=pkt; sb_inject_valid_i[e]=1; tick(); sb_inject_valid_i[e]=0;
 endtask
 // Inject a complete 4-beat mainband flit at receiver e (no stalls on RX).
@@ -741,7 +903,8 @@ task automatic seeded_transitions(input int iterations,input int min_flits);
                     `WAIT_UNTIL(all_active(), 4000, "Active before destructive request")
                     snapshot_counters(); clear_seen();
                     goal[e][int'(random_word()%2)]=g;
-                    `WAIT_UNTIL(seen_a[0][g] && seen_a[1][g], 1000, "destructive state")
+                    // RDI follows only after the last flit has left, however slow the link.
+                    `WAIT_UNTIL(seen_a[0][g] && seen_a[1][g] && seen_r[0][g] && seen_r[1][g], 1000, "destructive state")
                     tick(10);
                     reconcile(0);
                     for (int x=0;x<2;x++) for (int p=0;p<2;p++) goal[x][p]=ST_ACTIVE;

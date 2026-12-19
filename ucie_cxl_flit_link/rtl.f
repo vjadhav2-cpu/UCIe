@@ -10,4 +10,5 @@ rtl/ucie_arbmux.sv
 rtl/ucie_phy_model.sv
 rtl/ucie_mainband_channel.sv
 rtl/ucie_sideband_transport.sv
+rtl/ucie_sideband_router.sv
 rtl/ucie_cxl_flit_link_top.sv

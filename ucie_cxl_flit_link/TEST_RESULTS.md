@@ -1,6 +1,6 @@
 # Test results
 
-Validation date: 2026-12-18. Simulator: Verilator 5.055 devel, `--assert`
+Validation date: 2026-12-19. Simulator: Verilator 5.055 devel, `--assert`
 enabled, fatal-on-warning retained. Plan: [ADAPTER_TEST_PLAN.md](ADAPTER_TEST_PLAN.md).
 
 **Tested digital profile:** UCIe 1.0 Standard 256-byte Format 4 (CXL 256B) and
@@ -18,19 +18,21 @@ LinkError residency similarly reduced).
 | --- | --- |
 | Fixtures (`--check`) | 512 CXL.mem, 512 CXL.io, and 20 ALMP frames, 1,024 68B flits, and 113 packed 68B beats independently decoded; golden wire data match. |
 | Codec/CRC unit suite | 7 cases passed. |
-| Sideband transport unit suite | 3 cases passed. |
+| Shared sideband unit suite | 7 cases passed. |
+| PHY suite (PHY-01..09), seeds 1, 7, 42, 2026 | 310 cases passed per seed. |
 | Capability suite (CAP-01..16) | 92 cases passed: 21 peer profiles accepted, 33 rejected, plus FinCap/message/timeout/reset cases. |
 | State suite (LSM-01..15) | 59 cases passed. |
 | Arbitration suite (ARB-01..11) | 43 cases passed. |
 | ALMP suite (ALMP-01..12) | 34 cases passed. |
 | Link suite, seeds 1, 7, 42, 2026 | 49 cases passed per seed (41 original + E2E-01..08). |
 | 68B suite (F68-01..12), seeds 1, 7, 42, 2026 | 95 cases passed per seed. |
+| RDI suite (RDI-01..26), seeds 1, 7, 42, 2026 | 119 cases passed per seed. |
 | RTL lint | Passed without warnings. |
 | Waveform run (`make trace`, link seed 1) | 49 cases passed; `build/cxl_flit_link.vcd` generated. |
 | Reused FIFO and CRC generator | Byte-for-byte identical to the original repository files. |
 
-`make test` completed with exit status 0 with **814
-passing case executions** (7 + 3 + 92 + 59 + 43 + 34 + 4 × 49 + 4 × 95). No assertion
+`make test` completed with exit status 0 with **2,534
+passing case executions** (7 + 7 + 92 + 59 + 43 + 34 + 4 × 310 + 4 × 49 + 4 × 95 + 4 × 119). No assertion
 failed and no watchdog expired.
 
 ## Plan traceability
@@ -83,6 +85,8 @@ failed and no watchdog expired.
 | ALMP-11 | `ALMP-11_wake_under_saturation` | cachemem wake completed in 28 cycles under saturated CXL.io. |
 | ALMP-12 | 2 cases | ALMP-shaped bytes in CXL.io payload and sideband are not interpreted as ALMPs. |
 | F68-01..12 | 95 cases in each 68B seed | See [68B flit mode](#68b-flit-mode-format-2). |
+| PHY-01..09 | 310 cases in each PHY seed | See [PHY messages](#phy-messages). |
+| RDI-01..26 | 119 cases in each RDI seed | See [RDI handshakes](#rdi-handshakes). |
 | E2E-01..08 | 8 cases in each link seed | See below. |
 
 Arbitration fairness (ARB-04, both protocols eligible, grants over 96-flit
@@ -147,6 +151,64 @@ beat instead of two, stalled PDS not held, zero-beat check removed, stall
 acknowledged with an open stream, aborted flit tail not counted, and PDS
 requiring all three bits.
 
+## RDI handshakes
+
+| ID | Cases | What is checked |
+| --- | --- | --- |
+| RDI-01 | 1 | Bring-up order: clock acknowledge, presence, wake acknowledge, Active request, Active. |
+| RDI-02 | 2 | No Active request while `pl_wake_ack` is withheld at A or B. |
+| RDI-03 | 3 | No presence, wake, or request until both chiplets are up; presence lost just before Active returns the request to NOP and recovers. |
+| RDI-04 | 4 | L1 and L2 exit from each side: no exit while wake is withheld; the sleeping peer is clocked by its own PHY. |
+| RDI-05 | 4 | LinkError in L1 and in Reset, with and without a peer: PHY and sideband unused until wake completes; presence drops; recovery. |
+| RDI-06 | 6 | LinkReset and Disabled requested from L1, including an immediate exit while the peer is slow to wake. |
+| RDI-07 | 2 | Power lost in L1, then recovery; error cleared while one PHY is still off causes no request until it returns. |
+| RDI-08 | 2 | Seeded traffic and transitions with random wake and clock acknowledge delays, in 256B and 68B modes. |
+| RDI-09 | 12 | Every legal speed up to 8 GT/s with every width: reported values, and 48 consecutive beats at exactly the expected rate. |
+| RDI-10 | 2 | Unequal PHYs: both sides report and use the lower speed and width. |
+| RDI-11 | 2 | Width lowered by Retrain under traffic, not raised by a second Retrain, restored through LinkReset; 256B and 68B. |
+| RDI-12 | 5 | 12–32 GT/s refused before negotiation, with recovery at 8 GT/s; a 32 GT/s PHY with an 8 GT/s peer is accepted. |
+| RDI-13 | 4 | Reserved speed and width codes raise `ERR_PHY`, then recovery. |
+| RDI-14 | 2 | Seeded traffic and transitions at x32 and 4 GT/s, in 256B and 68B. |
+| RDI-15 | 4 | LinkError from each side in both formats: exactly one request and one response, sent by the PHYs and not the adapters. |
+| RDI-16 | 5 | Both sides fail 0 to 4 clocks apart: every request is answered. |
+| RDI-17 | 7 | Remote LinkError request in each RDI state; in gated states nothing happens until `lp_clk_ack`. |
+| RDI-18 | 4 | An adapter message for a sleeping adapter waits in the PHY until `lp_clk_ack`, and requests the clock by itself. |
+| RDI-19 | 7 | Unknown, misaddressed, and corrupted messages are refused with the right cause; a late response is ignored. |
+| RDI-20 | 2 | A LinkError request passes a full adapter queue. |
+| RDI-21 | 2 | Sideband stopped during LinkError: no stale message after recovery. |
+| RDI-22 | 2 | Exact PHY messages for bring-up, Retrain, L1, L2, and Disabled with the real adapters, in both formats. |
+| RDI-23 | 6 | Refused L1 and L2 requests at either side: Active.PMNAK, Active, retry after the minimum time, then PM; or wake without reaching PM. |
+| RDI-24 | 14 | LinkReset, Disabled, or new work, local or from the peer, while a PM request is open: the request does not change until PM is reached. LinkReset and Disabled from the peer while still in Reset. |
+| RDI-25 | 12 | A PHY-initiated Retrain at each of 12 offsets from PM entry. |
+| RDI-26 | 3 | A lost request ends in LinkError and recovers; seeded traffic and transitions with random PHY message delays, in both formats. |
+
+Rule checkers in `tb/link_harness.svh` run in every link-level suite: request and
+acknowledge ordering and the one-clock bubble, exits from Reset/L1/L2 only with the
+clock handshake, Active requested in Reset only after presence, wake, and NOP,
+presence held while the link is up, and no sideband transmission without wake
+or delivery without the clock handshake. A routing scoreboard follows every
+received sideband packet to the PHY or adapter, in order.
+They also check reported speed and width and minimum beat spacing on every link.
+
+## PHY messages
+
+`tb/tb_phy.sv` connects two PHY models through their sidebands, routers, and
+mainband channels, and replaces the adapters with scripted ones that can ask for
+conflicting states. Except in the error cases, every test checks that each request is answered once, that a
+side never has two open requests, that Active is left only after a stall, and that
+no beat is lost or arrives at a side that is not in Active.
+
+| ID | Cases | What is checked |
+| --- | --- | --- |
+| PHY-01..02 | 3 | Bring-up messages; no answer to Req.Active before the local adapter asks. |
+| PHY-03 | 6 | Retrain, LinkReset, and Disabled from each side: exact messages. |
+| PHY-04 | 4 | L1 and L2 entry with both sides, wake from each side. |
+| PHY-05 | 5 | PMNAK after the 1 µs window; a second request just inside it is accepted. |
+| PHY-06 | 234 | Every pair of requests, 0 to 9 clocks apart, ends in the higher state on both sides; both sides going down with Active requests open; a slow adapter clock after the answer is queued. |
+| PHY-07 | 6 | No answer ends in LinkError at the time limit; Stall responses extend it. |
+| PHY-08 | 12 | Impossible, repeated, mismatched, and unsolicited messages. |
+| PHY-09 | 40 | Seeded random targets, adapter delays, sideband pauses, and PHY retrains. |
+
 ## Accounting and assertions
 
 At every drained boundary each endpoint/direction/protocol stream satisfies
@@ -164,6 +226,12 @@ owner held across stalls, `trdy` only in vLSM Active at a flit boundary, exact
 wire format per PID, state hierarchy (RDI ≥ Adapter ≥ vLSM), clock handshake
 before leaving Reset/L1, PM entry only after both vLSMs.
 
+The slow-link cases exposed three over-strict checks, corrected without relaxing
+the rule behind each: the RDI owner is now checked only while a flit is presented
+(with a new check that no flit merges into a stalled 68B filler beat); the vLSM
+state is checked when a flit is granted, not when it finally leaves; and flush
+accounting waits for RDI, not only the adapter, to enter LinkReset or Disabled.
+
 ## Transition coverage
 
 Explicit transition counters (Verilator does not support functional
@@ -172,13 +240,13 @@ covergroups here). Union across suites:
 - vLSM: Reset→Active, Reset→LinkReset, Reset→LinkError, Active→Active.PMNAK,
   Active.PMNAK→Active, Active→L1, Active→L2, Active→LinkReset, Active→Disabled,
   Active→LinkError, L1→Retrain, L1→LinkError, L2→Reset, Retrain→Active,
-  LinkReset→Reset, LinkReset→LinkError, Disabled→Reset, LinkError→Reset.
+  LinkReset→Reset, LinkReset→LinkError, Disabled→Reset, LinkError→Reset,
+  Disabled→LinkError.
 - Adapter and RDI: the same flows plus Active→Retrain, Retrain→LinkReset,
   Retrain→LinkError, and RDI Active→Reset (PHY loss).
 
 Exclusions: L1→L2 and L2→Active directly (L2 exits through Reset by design);
 Retrain from the protocol side (vLSM Retrain is reported, not requested);
-Disabled→LinkError (not exercised);
 L0p and retry states (not implemented).
 
 ## CAP-16: fallback obligation
@@ -195,7 +263,11 @@ Formats 5/6 with CXL 256B resolves to Format 4 and runs traffic.
 Adding Format 2 changed these expectations: the codec sideband check is now
 `0x200086` (`ADAPTER_IMPL_MASK=0x86`), and `unsupported_adapter_mode`, E2E-07, and
 `CAP-04_no_flit_format_*` remove both flit formats, because removing only 256B now
-falls back to 68B. The table lists the earlier changes.
+falls back to 68B. RDI handshakes lengthen bring-up, so two
+link cases now wait for RDI Active instead of 16 clocks. LinkError messages now come
+from the PHY, so in `PHY_loss_is_sticky` a PHY without power no longer announces
+the error: the other side must detect the loss itself and reports `ERR_PHY` (10)
+instead of `ERR_REMOTE` (8). The table lists the earlier changes.
 
 | Previous | Now | Reason |
 | --- | --- | --- |
@@ -209,6 +281,24 @@ falls back to 68B. The table lists the earlier changes.
 
 ## RTL issues found and fixed during verification
 
+Found by the PHY and RDI suites while RDI state changes moved to real messages:
+
+- The responder released the stall between queuing its answer and sending it.
+- An answer sent and an answer received in one clock lost one of the two results.
+- A PHY still in Reset treated a peer that was already Active as gone, so it turned
+  Active late and missed the first beats.
+- A PHY could drop `pl_clk_req` while its answer waited to be sent; with a slow
+  adapter clock it then left L1 too late and reported its peer as lost.
+- An Active answer could still leave after both sides had agreed to go down.
+- A stopped sideband kept a PHY in LinkError; leaving it no longer needs the sideband.
+- Two adapters with equal retry times could refuse each other's PM requests forever.
+
+Earlier:
+
+- After an error was cleared with the PHY already in Reset, the adapter could
+  request Active for one clock without checking presence; it now sends NOP.
+- The PHY model could leave LinkReset before a peer still waking from L1 had
+  followed, which the peer could mistake for a lost link; it now waits.
 - `fdi_pl_protocol_flitfmt_o` followed the cleared negotiation result one clock
   before `pl_protocol_vld` dropped, so a 68B link briefly reported 256B; the
   format is now held.

@@ -93,7 +93,7 @@ flowchart LR
     MB --> PB["B PHY model"]
     PB --> RX["B adapter<br/>4-beat assembly<br/>CRC check<br/>RX flit FIFO"]
     RX --> B["B protocol fixture checker"]
-    AC["A startup and link control"] <--> SB["Sideband packet transport"]
+    AC["A startup and link control"] <--> SB["Shared sideband<br/>arbiter + router"]
     SB <--> BC["B startup and link control"]
 ```
 
@@ -103,7 +103,7 @@ The implementation includes:
 - Four-entry complete-flit TX/RX FIFOs in each adapter.
 - Selected FDI/RDI transmit handshakes and receive-valid behavior; receive mainband has no ready signal.
 - Adapter and CXL capability exchange, receiver activation, and entry to Active.
-- Packet-level sideband transport with local message credits and parity checks.
+- Packet-level sideband shared by adapter and PHY messages, with arbitration, routing by destination, local message credits, and parity checks.
 - Sticky errors for corruption, unsupported traffic, negotiation failures, and other checked conditions, with peer LinkError coordination.
 - 512 CXL.mem request/response fixture frames with independently checked fields and golden wire data.
 
@@ -116,7 +116,7 @@ The checked-in reports record the following completed regressions. The commands 
 | Project | Recorded validation | Report |
 | --- | --- | --- |
 | Raw link | 4 FIFO cases and 14 link cases for each of four seeds; 60 case executions, plus lint and a separate waveform run. | [Results — December 1, 2026](ucie_raw_link/TEST_RESULTS.md) |
-| CXL flit link | Codec, sideband, capability, link-state, arbitration, and ALMP suites, plus link and 68B suites for each of four seeds; 814 case executions, plus fixture verification, lint, and a separate waveform run. | [Results — December 18, 2026](ucie_cxl_flit_link/TEST_RESULTS.md) |
+| CXL flit link | Codec, sideband, capability, link-state, arbitration, and ALMP suites, plus PHY, link, 68B, and RDI suites for each of four seeds; 2,534 case executions, plus fixture verification, lint, and a separate waveform run. | [Results — December 19, 2026](ucie_cxl_flit_link/TEST_RESULTS.md) |
 
 Tests use assertions and scoreboards to compare accepted traffic against received data. CXL negative tests also check CRC failures, sideband parity, unsupported messages, startup timeouts, PHY loss, and reset at partial-flit boundaries.
 
