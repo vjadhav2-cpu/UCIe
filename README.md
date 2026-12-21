@@ -103,6 +103,7 @@ The implementation includes:
 - Four-entry complete-flit TX/RX FIFOs in each adapter.
 - Selected FDI/RDI transmit handshakes and receive-valid behavior; receive mainband has no ready signal.
 - Adapter and CXL capability exchange, receiver activation, and entry to Active.
+- PHY link training over the sideband: partner detection, speed and width, retrain, and lost-link detection.
 - Packet-level sideband shared by adapter and PHY messages, with arbitration, routing by destination, local message credits, and parity checks.
 - Sticky errors for corruption, unsupported traffic, negotiation failures, and other checked conditions, with peer LinkError coordination.
 - 512 CXL.mem request/response fixture frames with independently checked fields and golden wire data.
@@ -116,7 +117,7 @@ The checked-in reports record the following completed regressions. The commands 
 | Project | Recorded validation | Report |
 | --- | --- | --- |
 | Raw link | 4 FIFO cases and 14 link cases for each of four seeds; 60 case executions, plus lint and a separate waveform run. | [Results — December 1, 2026](ucie_raw_link/TEST_RESULTS.md) |
-| CXL flit link | Codec, sideband, capability, link-state, arbitration, and ALMP suites, plus PHY, link, 68B, and RDI suites for each of four seeds; 2,534 case executions, plus fixture verification, lint, and a separate waveform run. | [Results — December 19, 2026](ucie_cxl_flit_link/TEST_RESULTS.md) |
+| CXL flit link | Codec, sideband, capability, link-state, arbitration, and ALMP suites, plus PHY, link, 68B, and RDI suites for each of four seeds; 4,118 case executions, plus fixture verification, lint, and a separate waveform run. | [Results — December 20, 2026](ucie_cxl_flit_link/TEST_RESULTS.md) |
 
 Tests use assertions and scoreboards to compare accepted traffic against received data. CXL negative tests also check CRC failures, sideband parity, unsupported messages, startup timeouts, PHY loss, and reset at partial-flit boundaries.
 
@@ -168,7 +169,7 @@ The illustration builders have their own dependencies, documented with the guide
 
 The broader architectural plan connects multiple chiplets through a switch, with TileLink-C bridges, cores and caches, DMA, HBM, and a cache-coherent non-uniform memory access (CC-NUMA) system. Those system components are architectural context rather than an implemented end-to-end system in this repository.
 
-The current link simulations use a common clock and reset and ideal digital channels. Physical lane signaling, electrical behavior, PHY training, clock-domain crossing, and power management require further work. The raw link uses ordinary ready/valid interfaces instead of the standard FDI/RDI rules.
+The current link simulations use a common clock and reset and ideal digital channels. Physical lane signaling, electrical behavior, lane training (the CXL link models only the sideband part of PHY training), clock-domain crossing, and power management require further work. The raw link uses ordinary ready/valid interfaces instead of the standard FDI/RDI rules.
 
 The CXL simulation exercises CXL.mem fixtures in the selected Format 4 subset. It does not implement a memory backend, coherence, enumeration, protocol credit engines, CXL.io/PCIe operation, replay/retry, or the complete UCIe state machines. CRC errors stop normal traffic and require reset for recovery. Its advertised capability profile and remaining limitations are detailed in the [CXL implementation boundaries](ucie_cxl_flit_link/README.md#cxl-fixtures-and-implemented-boundaries).
 

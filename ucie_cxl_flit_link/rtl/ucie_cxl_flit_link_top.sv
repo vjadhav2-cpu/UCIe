@@ -13,7 +13,7 @@ module ucie_cxl_flit_link_top #(
     parameter int PM_HOLDOFF_CYCLES=32,
     parameter int PM_RETRY_CYCLES=200,        // >= 2 us
     parameter int READY_CYCLES=8,
-    parameter int RETRAIN_CYCLES=16,
+    parameter int RETRAIN_CYCLES=16,          // each pass of mainband training
     parameter int LOSS_CYCLES=16,
     parameter int LINKERROR_CYCLES=800000,    // 8 ms minimum residency
     parameter int PHY_PMNAK_CYCLES=100,       // 1 us
@@ -70,7 +70,7 @@ module ucie_cxl_flit_link_top #(
     logic [1:0] rdi_linkerror,rdi_stallreq,rdi_stallack;
     logic [1:0] rdi_inband,rdi_clk_req,rdi_clk_ack,rdi_wake_req,rdi_wake_ack;
     logic [1:0][2:0] rdi_speedmode,rdi_lnk_cfg;
-    logic [1:0][11:0] phy_link;
+    logic [1:0] line_clk_on,channel_clk_on;       // forwarded clocks
     // Sideband: Adapter and PHY transmit into one link per direction; the far
     // PHY routes by destination (sb_link -> sb_rx for the Adapter, or sb_phy_rx).
     sb_packet_t sb_tx[2],sb_phy_tx[2],sb_link[2],sb_rx[2],sb_phy_rx[2];
@@ -196,11 +196,12 @@ module ucie_cxl_flit_link_top #(
             .sb_valid_o(sb_phy_tx_valid[e]),.sb_ready_i(sb_phy_tx_ready[e]),
             .sb_pending_i(sb_rx_pending[e]),.sb_adapter_awake_o(sb_rx_awake[e]),
             .linkerror_remote_o(linkerror_remote[e]),
-            .link_o(phy_link[e]),.peer_i(phy_link[1-e])
+            .clk_on_o(line_clk_on[e]),.clk_on_i(channel_clk_on[e])
         );
         ucie_mainband_channel u_mainband (
             .clk(clk),.rst_n(rst_n),.data_i(line_data[e]),.valid_i(line_valid[e]),
-            .xor_mask_i(mainband_xor_i[e]),.data_o(channel_data[1-e]),.valid_o(channel_valid[1-e])
+            .xor_mask_i(mainband_xor_i[e]),.data_o(channel_data[1-e]),.valid_o(channel_valid[1-e]),
+            .clk_on_i(line_clk_on[e]),.clk_on_o(channel_clk_on[1-e])
         );
         // Mainband injector at this endpoint's receiver (negative tests).
         assign arriving_data[e]=mb_inject_valid_i[e] ? mb_inject_data_i[e] : channel_data[e];

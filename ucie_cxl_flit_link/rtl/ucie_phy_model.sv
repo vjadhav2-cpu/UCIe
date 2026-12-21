@@ -1,6 +1,7 @@
 `timescale 1ns/1ps
-// Behavioral RDI state machine of one PHY. Lane training and electrical behavior
-// are not modeled. Every RDI state change is agreed with the other PHY through
+// Behavioral RDI state machine of one PHY. ucie_phy_ltsm trains the link, also
+// with sideband messages. Electrical behavior is not modeled. Every RDI state
+// change is agreed with the other PHY through
 // {LinkMgmt.RDI.Req/Rsp.*} sideband messages (UCIe 1.0 8.1.6, 8.1.7, 8.3.2).
 //
 // Message rules:
@@ -14,11 +15,14 @@
 //   * A state is left once the own request is answered and the answer to the
 //     peer's request has been sent.
 //   * Reset/Retrain->Active: each side sends Req.Active after it sampled Active
-//     from its Adapter and answers the peer's only then (and after Retrain time).
+//     from its Adapter and answers the peer's only then (in Retrain, once retrained).
+//     Before the link is trained no such exchange exists.
 //   * PM needs a request and a response in both directions. If the local Adapter
 //     stays Active for PM_NAK_CYCLES, the answer is PMNAK and the requester
 //     shows Active.PMNAK until its Adapter requests Active.
-//   * PM exit: Req.Active wakes the peer; L1 -> Retrain, L2 -> Reset.
+//   * PM exit: Req.Active wakes the peer; L1 -> Retrain, L2 -> Reset. After L2
+//     the request was only the wake-up: the link trains again and both sides
+//     ask again.
 //   * No response within HS_TIMEOUT_CYCLES gives LinkError. Only the exchange
 //     that leaves Reset may wait without limit, for a slow Adapter.
 //   * Entering LinkError on lp_linkerror or an internal cause sends
@@ -27,22 +31,26 @@
 //   * Unsupported or impossible messages and a receive-queue overflow
 //     (sb_fault_i) are internal errors. Unsolicited responses are ignored.
 //
-// link_o/peer_i carries only what training and lane supervision would provide:
-// power, training done, trainable speed/width, and the peer state used for loss
-// detection (LOSS_CYCLES). enable_i=0 models power removal.
+// Nothing is known about the other PHY except its messages, its data, and whether
+// its forwarded clock runs (clk_on_i). The link is lost, which gives LinkError, if
+//   * that clock stops for LOSS_CYCLES in Active or Retrain, or
+//   * {SBINIT Out of Reset} arrives in Active, Retrain, or L1: the peer restarted.
+// Neither counts once going down has been agreed. The clock is off in L1 and L2,
+// so a peer that dies there silently is noticed only at the next wake-up, when
+// the exchange times out. enable_i=0 models power removal.
 //
 // RDI clock-gating handshakes (8.1.3). Clocks are never really gated, but the
 // model behaves as if they were, so a missing handshake is a visible failure:
 //   * In a gated state lp_state_req and lp_linkerror are sampled only while
 //     lp_wake_req=pl_wake_ack=1.
-//   * pl_inband_pres rises after both sides trained, and falls when the link
+//   * pl_inband_pres rises when training is complete, and falls when the link
 //     goes down (Reset, LinkError, power removal). Both edges are covered by
 //     pl_clk_req; during bring-up pl_clk_req stays high until Reset is left.
 //   * Every exit from a gated state waits for pl_clk_req=lp_clk_ack=1, except
 //     LinkError directed by the Adapter and power removal.
 //
 // Speed and width: speed_i/width_i are the best result this side can train to.
-// The link takes the lower of both sides when it leaves Reset. Retrain can only
+// Training settles on the lower of both sides. Retrain can only
 // lower it further; raising it needs a pass through Reset. The outputs carry a
 // reserved code outside Active/Retrain, where the Adapter must ignore them.
 // pl_trdy is throttled so beats leave no faster than the trained link carries
@@ -55,7 +63,7 @@ module ucie_phy_model #(
     parameter int LOSS_CYCLES=16,
     parameter int LINKERROR_CYCLES=64,
     parameter int PM_NAK_CYCLES=100,
-    parameter int HS_TIMEOUT_CYCLES=800000
+    parameter int HS_TIMEOUT_CYCLES=800000          // also limits each training step
 ) (
     input logic clk,rst_n,enable_i,tx_allow_i,retrain_i,
     input logic wake_hold_i,        // test control: delay pl_wake_ack
@@ -85,22 +93,22 @@ module ucie_phy_model #(
     input logic sb_pending_i,                       // a message waits for the Adapter
     output logic sb_adapter_awake_o,
     output logic linkerror_remote_o,                // cause of the current LinkError
-    output logic [11:0] link_o,
-    input logic [11:0] peer_i
+    output logic clk_on_o,                          // forwarded clock runs
+    input logic clk_on_i
 );
     import ucie_flit_pkg::*;
     // Ordered by priority when requests cross.
     typedef enum logic [2:0] {K_NONE,K_ACT,K_L1,K_L2,K_RT,K_LR,K_DIS} kind_t;
     logic [3:0] st;
     logic saw_nop,from_pm,rt_latch,pm_l2,pmnak;
-    int unsigned timer,drain,loss,hs_timer,nak_timer;
-    wire [3:0] peer_st=peer_i[3:0];
-    wire peer_present=peer_i[4];
-    wire peer_trained=peer_i[5];
+    int unsigned timer,drain,hs_timer,nak_timer;
     logic [2:0] speed,width;
     logic [3:0] gap;                 // clocks until the next beat fits
-    wire [2:0] link_width=min3b(width_i,peer_i[8:6]);
-    wire [2:0] link_speed=min3b(speed_i,peer_i[11:9]);
+    wire [2:0] link_width,link_speed;                // result of the last training
+    wire lt_up,lt_fail,lt_lost,lt_known,rx_oor;
+    // The PHY's one-message transmit slots: RDI state changes and training.
+    sb_packet_t rdi_packet,lt_packet;
+    logic rdi_v,lt_v,hold,hold_lt;
     wire speed_valid=st==ST_ACTIVE || st==ST_RETRAIN;
     assign pl_speedmode_o=speed_valid ? speed : 3'd7;
     assign pl_lnk_cfg_o=speed_valid ? width : 3'd7;
@@ -148,7 +156,7 @@ module ucie_phy_model #(
     wire rx_rsp=rx_any_rsp && sb_sc==SB_SC_LINKERROR;
     wire kind_t rx_kind=kind_of(sb_sc);
     wire rx_nak=rx_any_rsp && sb_sc==SB_SC_PMNAK;
-    wire rx_known=rx_req || rx_rsp || rx_nak || ((rx_any_req || rx_any_rsp) && rx_kind!=K_NONE);
+    wire rx_known=lt_known || rx_req || rx_rsp || rx_nak || ((rx_any_req || rx_any_rsp) && rx_kind!=K_NONE);
     wire rx_bad=sb_fault_i || (sb_valid_i && !rx_known);
     // Handshake state. act_*/pm_*: answered by us / answered by the peer.
     kind_t peer_req,own_out,agreed,slot_kind;
@@ -159,9 +167,7 @@ module ucie_phy_model #(
     wire awake=!gated || (lp_wake_req_i && pl_wake_ack_o);
     wire clk_ok=clk_req && lp_clk_ack_i;
     assign sb_adapter_awake_o=!gated || clk_ok;
-    wire trained=enable_i && st==ST_RESET && timer>=READY_CYCLES;
-    // Once its request is answered, the peer may turn Active a little earlier.
-    wire link_up=trained && (peer_trained || (act_ans && peer_present && peer_st==ST_ACTIVE));
+    wire link_up=enable_i && st==ST_RESET && lt_up;
     wire req_active=awake && lp_state_req_i==ST_ACTIVE;
     wire req_lr=awake && lp_state_req_i==ST_LINKRESET;
     wire req_dis=awake && lp_state_req_i==ST_DISABLED;
@@ -172,7 +178,7 @@ module ucie_phy_model #(
     // Active may be requested / confirmed.
     wire entry_req=(st==ST_RESET && inband && clk_ok && saw_nop && req_active) ||
                    (st==ST_RETRAIN && (from_pm || saw_nop) && req_active);
-    wire entry_rsp=(st==ST_RESET && entry_req) || (st==ST_RETRAIN && timer>=RETRAIN_CYCLES &&
+    wire entry_rsp=(st==ST_RESET && entry_req) || (st==ST_RETRAIN && lt_up &&
                    (entry_req || (own_out==K_ACT && req_down))); // finish, then go down from Active
     kind_t loc,ask,answer;      // local wish, request to send, request to answer
     logic answer_nak,illegal;
@@ -197,7 +203,7 @@ module ucie_phy_model #(
             default: ;
         endcase
         stall_need=st==ST_ACTIVE && (loc!=K_NONE || peer_req>=K_RT || agreed!=K_NONE ||
-                    own_out!=K_NONE || (sb_valid_o && slot_rsp && !slot_nak));
+                    own_out!=K_NONE || (rdi_v && slot_rsp && !slot_nak));
         // Answer to the peer's request, if it can be given now. A finished Active
         // entry comes first: the peer may already be in Active.
         answer=K_NONE; answer_nak=0; illegal=0;
@@ -221,23 +227,47 @@ module ucie_phy_model #(
         ask=own_out==K_NONE && agreed==K_NONE && quiet && !(is_pm(loc) && pm_got) &&
             !(loc==K_ACT && act_got) ? loc : K_NONE;
     end
-    assign link_o={speed_i,width_i,trained,enable_i,pmnak ? ST_ACTIVE : pl_state_sts_o};
+    // ------------------------- training ------------------------------------------
+    lt_mode_t lt_mode;
+    always_comb case (st)
+        ST_RESET: lt_mode=LT_INIT;
+        ST_ACTIVE: lt_mode=LT_ACTIVE;
+        ST_RETRAIN: lt_mode=LT_RETRAIN;
+        ST_L1: lt_mode=pm_l2 ? LT_OFF : LT_PM;
+        default: lt_mode=LT_OFF;
+    endcase
+    // Going down is agreed, or will be once the waiting answer is sent. The peer
+    // may already be there, so a stopped clock or a restart is no loss.
+    wire leaving=agreed!=K_NONE || (rdi_v && slot_rsp && is_down(slot_kind));
+    // Training messages go first; a message on offer is not replaced by another.
+    wire pick_lt=hold && (hold_lt ? lt_v : rdi_v) ? hold_lt : lt_v;
+    wire rdi_taken=sb_ready_i && !pick_lt;
+    ucie_phy_ltsm #(.READY_CYCLES(READY_CYCLES),.TRAIN_CYCLES(RETRAIN_CYCLES),
+        .LOSS_CYCLES(LOSS_CYCLES),.TIMEOUT_CYCLES(HS_TIMEOUT_CYCLES)) u_ltsm (
+        .clk(clk),.rst_n(rst_n),.enable_i(enable_i),.mode_i(lt_mode),.monitor_i(!leaving),
+        .speed_i(speed_i),.width_i(width_i),.clk_on_i(clk_on_i),.clk_on_o(clk_on_o),
+        .sb_packet_i(sb_packet_i),.sb_valid_i(sb_valid_i),.rx_known_o(lt_known),.rx_oor_o(rx_oor),
+        .sb_packet_o(lt_packet),.sb_valid_o(lt_v),.sb_ready_i(sb_ready_i && pick_lt),
+        .up_o(lt_up),.fail_o(lt_fail),.lost_o(lt_lost),.speed_o(link_speed),.width_o(link_width)
+    );
+    assign sb_valid_o=lt_v || rdi_v;
+    assign sb_packet_o=pick_lt ? lt_packet : rdi_packet;
+    always_ff @(posedge clk or negedge rst_n)
+        if (!rst_n) begin hold<=0; hold_lt<=0; end
+        else begin hold<=sb_valid_o && !sb_ready_i; hold_lt<=pick_lt; end
     assign pl_state_sts_o=st==ST_L1 && pm_l2 ? ST_L2 : st==ST_ACTIVE && pmnak ? ST_PMNAK : st;
     assign pl_clk_req_o=clk_req;
     assign pl_inband_pres_o=inband;
-    // Active, Retrain, and L1 expect a living peer; L2 only needs its power.
-    wire link_seen=peer_present && ((st==ST_L1 && pm_l2) ||
-                                    (peer_st!=ST_RESET && peer_st!=ST_LINKERROR));
     // Gated-state exits that need the Adapter's clock first.
     always_comb begin
         case (st)
-            ST_L1: exit_want=req_down || req_active || own_out!=K_NONE || peer_req!=K_NONE || !link_seen;
+            ST_L1: exit_want=req_down || req_active || own_out!=K_NONE || peer_req!=K_NONE;
             ST_LINKRESET: exit_want=req_dis || req_active || own_out!=K_NONE || peer_req!=K_NONE;
             ST_DISABLED: exit_want=req_active || peer_req!=K_NONE;
             default: exit_want=is_down(peer_req);
         endcase
         // Also while the answer itself waits to be sent: the state change follows it.
-        if (gated && (agreed!=K_NONE || (sb_valid_o && slot_rsp && is_down(slot_kind)))) exit_want=1;
+        if (gated && (agreed!=K_NONE || (rdi_v && slot_rsp && is_down(slot_kind)))) exit_want=1;
         if (gated && err_rx!=E_NONE) exit_want=1;
     end
     always_ff @(posedge clk or negedge rst_n) begin
@@ -273,7 +303,7 @@ module ucie_phy_model #(
     end
 
     task automatic go(input logic [3:0] s);
-        st<=s; timer<=0; loss<=0; saw_nop<=0; pmnak<=0; agreed<=K_NONE;
+        st<=s; timer<=0; saw_nop<=0; pmnak<=0; agreed<=K_NONE;
         act_ans<=0; act_got<=0; pm_ans<=0; pm_got<=0;
         // A wake-up request stays open through L1->Retrain and L2->Reset. Going
         // down cancels an Active exchange on both sides.
@@ -283,7 +313,7 @@ module ucie_phy_model #(
         end
     endtask
     task automatic clear_handshake();
-        own_out<=K_NONE; peer_req<=K_NONE; agreed<=K_NONE; sb_valid_o<=0;
+        own_out<=K_NONE; peer_req<=K_NONE; agreed<=K_NONE; rdi_v<=0;
         act_ans<=0; act_got<=0; pm_ans<=0; pm_got<=0;
         slot_kind<=K_NONE; slot_rsp<=0; slot_nak<=0;
     endtask
@@ -300,14 +330,14 @@ module ucie_phy_model #(
         send_req<=0; send_rsp<=0; linkerror_remote_o<=0; clear_handshake();
     endtask
     task automatic load(input bit rsp,nak,input kind_t k);
-        sb_valid_o<=1; slot_rsp<=rsp; slot_nak<=nak; slot_kind<=k;
-        sb_packet_o<=sb_message(0,rsp ? SB_RDI_RSP : SB_RDI_REQ,nak ? SB_SC_PMNAK : code_of(k),0,0,1);
+        rdi_v<=1; slot_rsp<=rsp; slot_nak<=nak; slot_kind<=k;
+        rdi_packet<=sb_message(0,rsp ? SB_RDI_RSP : SB_RDI_REQ,nak ? SB_SC_PMNAK : code_of(k),0,0,1);
     endtask
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            st<=ST_RESET; timer<=0; loss<=0; hs_timer<=0; nak_timer<=0; pmnak<=0;
+            st<=ST_RESET; timer<=0; hs_timer<=0; nak_timer<=0; pmnak<=0;
             saw_nop<=0; from_pm<=0; rt_latch<=0; pm_l2<=0; speed<=0; width<=0;
-            err_rx<=E_NONE; sb_packet_o<='0; flush_messages();
+            err_rx<=E_NONE; rdi_packet<='0; flush_messages();
         end else if (!enable_i) begin
             // Power removed: back to Reset. A NOP already presented while the
             // PHY sat in Reset still counts for the next Reset exit.
@@ -319,18 +349,18 @@ module ucie_phy_model #(
             nak_timer<=st==ST_ACTIVE && is_pm(peer_req) ? nak_timer+1 : 0;
             settled=agreed; // both answers may complete in one clock
             // ---- one transmit slot; its content holds still until it is taken ----
-            if (sb_valid_o && sb_ready_i) begin
-                sb_valid_o<=0;
+            if (rdi_v && rdi_taken) begin
+                rdi_v<=0;
                 if (slot_rsp && !slot_nak) case (slot_kind)
                     K_NONE: ;
                     K_ACT: act_ans<=1;
                     K_L1,K_L2: if (st==ST_ACTIVE) begin pm_ans<=1; pm_l2<=slot_kind==K_L2; end
                     default: settled=kmax(settled,slot_kind);
                 endcase
-            end else if (!sb_valid_o) begin
+            end else if (!rdi_v) begin
                 if (send_rsp || send_req) begin
-                    sb_valid_o<=1; slot_rsp<=send_rsp; slot_nak<=0; slot_kind<=K_NONE;
-                    sb_packet_o<=sb_message(0,send_rsp ? SB_RDI_RSP : SB_RDI_REQ,SB_SC_LINKERROR,0,0,1);
+                    rdi_v<=1; slot_rsp<=send_rsp; slot_nak<=0; slot_kind<=K_NONE;
+                    rdi_packet<=sb_message(0,send_rsp ? SB_RDI_RSP : SB_RDI_REQ,SB_SC_LINKERROR,0,0,1);
                     if (send_rsp) send_rsp<=0; else send_req<=0;
                 end else if (answer!=K_NONE) begin
                     load(1,answer_nak,answer); peer_req<=K_NONE;
@@ -353,7 +383,7 @@ module ucie_phy_model #(
                 else begin
                     own_out<=K_NONE;
                     if (rx_nak) pmnak<=settled==K_NONE && peer_req<K_RT && !pm_ans &&
-                                       !(sb_valid_o && slot_rsp); // unless a higher state is next
+                                       !(rdi_v && slot_rsp); // unless a higher state is next
                     else case (own_out)
                         K_ACT: act_got<=1;
                         K_L1,K_L2: pm_got<=1;
@@ -361,17 +391,28 @@ module ucie_phy_model #(
                     endcase
                 end
             end
+            if ((lt_fail || (rx_oor && st!=ST_RESET)) && !leaving && err_rx==E_NONE) case (st)
+                ST_ACTIVE,ST_RETRAIN: err_rx<=E_INTERNAL;
+                // The L2 exit starts training on both sides anyway: follow the peer.
+                ST_L1: if (!pm_l2) err_rx<=E_INTERNAL;
+                    else if (peer_req==K_NONE) peer_req<=K_ACT;
+                default: ;
+            endcase
             agreed<=settled;
+            // No Active exchange exists before the link is trained (again).
+            if (st==ST_RESET && !lt_up) begin
+                act_ans<=0; act_got<=0;
+                if (own_out==K_ACT) own_out<=K_NONE;
+                if (peer_req==K_ACT) peer_req<=K_NONE;
+                if (rdi_v && slot_kind==K_ACT) begin rdi_v<=0; slot_kind<=K_NONE; end
+            end
             // ---- state changes ----
             if (retrain_i && st==ST_ACTIVE) rt_latch<=1;
             if (awake && lp_state_req_i==ST_NOP) saw_nop<=1;
             if (pmnak && lp_state_req_i==ST_ACTIVE) pmnak<=0;
-            if ((st==ST_ACTIVE || st==ST_RETRAIN || (st==ST_L1 && !pm_l2)) && !link_seen) begin
-                if (loss<LOSS_CYCLES) loss<=loss+1;
-            end else loss<=0;
             if (lp_linkerror_i && awake && st!=ST_LINKERROR) go_error(0);
             else if (err_rx!=E_NONE && leave_ok) go_error(err_rx==E_REMOTE);
-            else if (loss>=LOSS_CYCLES-1 && leave_ok) go_error(0);
+            else if (lt_lost && !leaving && (st==ST_ACTIVE || st==ST_RETRAIN)) go_error(0);
             else if (hs_timer>=HS_TIMEOUT_CYCLES && leave_ok && st!=ST_LINKERROR) go_error(0);
             else if (st==ST_LINKERROR) begin
                 // Never waits for the sideband: unsent messages are dropped.
@@ -379,7 +420,7 @@ module ucie_phy_model #(
                 else if (!lp_linkerror_i && lp_state_req_i==ST_ACTIVE) begin
                     go(ST_RESET); flush_messages();
                 end
-            end else if (agreed!=K_NONE && !sb_valid_o && leave_ok && peer_req<=K_ACT &&
+            end else if (agreed!=K_NONE && !rdi_v && leave_ok && peer_req<=K_ACT &&
                      (own_out==K_NONE || (own_out==K_ACT && is_down(agreed)))) begin
                 agreed<=K_NONE;
                 case (agreed)
@@ -387,28 +428,19 @@ module ucie_phy_model #(
                     K_LR: if (st!=ST_LINKRESET && st!=ST_DISABLED) begin go(ST_LINKRESET); rt_latch<=0; end
                     default: if (st!=ST_DISABLED) begin go(ST_DISABLED); rt_latch<=0; end
                 endcase
-            end else if (agreed==K_NONE && !sb_valid_o) case (st)
-                ST_RESET: begin
-                    if (timer<READY_CYCLES) timer<=timer+1;
-                    // The peer forgot the exchange: start over when it is back.
-                    if (!peer_present || peer_st==ST_LINKERROR) clear_handshake();
-                    else if (act_ans && act_got && leave_ok) begin
-                        go(ST_ACTIVE); from_pm<=0; speed<=link_speed; width<=link_width;
-                    end
+            end else if (agreed==K_NONE && !rdi_v) case (st)
+                ST_RESET: if (lt_up && act_ans && act_got && leave_ok) begin
+                    go(ST_ACTIVE); from_pm<=0; speed<=link_speed; width<=link_width;
                 end
                 ST_ACTIVE: if (pm_ans && pm_got) begin go(ST_L1); rt_latch<=0; end
                     else if (timer<DRAIN_CYCLES) timer<=timer+1;
-                ST_RETRAIN: begin
-                    if (timer<RETRAIN_CYCLES) timer<=timer+1;
-                    if (act_ans && act_got) begin
-                        go(ST_ACTIVE);
-                        speed<=min3b(speed,link_speed); width<=min3b(width,link_width);
-                    end
+                ST_RETRAIN: if (act_ans && act_got) begin
+                    go(ST_ACTIVE); speed<=link_speed; width<=link_width;
                 end
                 ST_L1: if (clk_ok && !is_down(peer_req) && !is_down(own_out)) begin
                     if (pm_l2) begin
                         // The wake-up request leaves before this side enters Reset.
-                        if (!peer_present || own_out==K_ACT || (peer_req==K_ACT && !req_down)) go(ST_RESET);
+                        if (own_out==K_ACT || (peer_req==K_ACT && !req_down)) go(ST_RESET);
                     end else if ((req_active && !req_down) || peer_req==K_ACT) begin
                         go(ST_RETRAIN); from_pm<=1;
                     end
@@ -417,8 +449,7 @@ module ucie_phy_model #(
                 ST_DISABLED: if (clk_ok && req_active && peer_req==K_NONE) go(ST_RESET);
                 default: go(ST_RESET);
             endcase
-            else if ((st==ST_RESET && timer<READY_CYCLES) || (st==ST_RETRAIN && timer<RETRAIN_CYCLES) ||
-                     (st==ST_ACTIVE && timer<DRAIN_CYCLES)) timer<=timer+1;
+            else if (st==ST_ACTIVE && timer<DRAIN_CYCLES) timer<=timer+1;
         end
     end
     always_ff @(posedge clk or negedge rst_n)

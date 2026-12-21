@@ -147,6 +147,8 @@ package ucie_flit_pkg;
     localparam logic [7:0] SB_RDI_REQ=8'h01, SB_RDI_RSP=8'h02, SB_SC_ACTIVE=8'h01,
         SB_SC_PMNAK=8'h02, SB_SC_L1=8'h04, SB_SC_L2=8'h08, SB_SC_LINKRESET=8'h09,
         SB_SC_LINKERROR=8'h0a, SB_SC_RETRAIN=8'h0b, SB_SC_DISABLE=8'h0c;
+    // Link training: what the RDI state asks of the training state machine.
+    typedef enum logic [2:0] {LT_OFF,LT_INIT,LT_ACTIVE,LT_RETRAIN,LT_PM} lt_mode_t;
     function automatic sb_packet_t sb_message(
         input bit with_data, input logic [7:0] code, subcode,
         input logic [15:0] info, input logic [63:0] data,

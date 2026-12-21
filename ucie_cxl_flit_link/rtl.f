@@ -7,6 +7,7 @@ rtl/ucie_flit68_rx.sv
 rtl/ucie_adapter_datapath.sv
 rtl/ucie_adapter_ctrl.sv
 rtl/ucie_arbmux.sv
+rtl/ucie_phy_ltsm.sv
 rtl/ucie_phy_model.sv
 rtl/ucie_mainband_channel.sv
 rtl/ucie_sideband_transport.sv

@@ -33,7 +33,7 @@ assertion, or watchdog timeout gives a nonzero exit status.
 | `fixtures` | Regenerate fixtures in memory and compare with `tb/fixtures/` | console |
 | `test-codec` | Format 4 codec and CRC unit suite | `build/codec.log` |
 | `test-sideband` | Shared sideband link and receive router unit suite | `build/sideband.log` |
-| `test-phy` | PHY-01..09 RDI message rules between two PHYs with scripted adapters, per seed | `build/phy_seed_<seed>.log` |
+| `test-phy` | PHY-01..17 training and RDI message rules between two PHYs with scripted adapters, per seed | `build/phy_seed_<seed>.log` |
 | `test-capability` | CAP-01..16 capability negotiation | `build/capability.log` |
 | `test-state` | LSM-01..15 Adapter/RDI/vLSM states and recovery | `build/state.log` |
 | `test-arbmux` | ARB-01..11 arbitration and demultiplexing | `build/arbmux.log` |
@@ -172,7 +172,7 @@ state request/status, stall, and these UCIe 1.0 Section 8.1.3/8.1.6 handshakes:
 
 | RDI signals | Behavior |
 | --- | --- |
-| `pl_inband_pres` | Rises after both PHYs trained; falls in Reset, LinkError, and on power removal. The adapter requests Active only while it is high. |
+| `pl_inband_pres` | Rises when training is complete; falls in Reset, LinkError, and on power removal. The adapter requests Active only while it is high. |
 | `lp_wake_req` / `pl_wake_ack` | Used in Reset, L1, L2, LinkReset, and Disabled: held until the RDI status matches the request, for LinkError, and for sideband transmission. The PHY model ignores adapter requests in these states without it. The adapter always waits for the acknowledgment, which is stricter than required for state requests. |
 | `pl_clk_req` / `lp_clk_ack` | The PHY completes it before raising presence and before leaving Reset, L1, L2, LinkReset, or Disabled, and before giving the adapter a sideband message in one of these states. LinkError directed by the adapter and power removal are exceptions. |
 
@@ -186,10 +186,10 @@ clock gated.
 
 | Change | Messages |
 | --- | --- |
-| Reset or Retrain → Active | Each PHY sends Req.Active after its adapter asked for Active, and answers the peer's request only then. Both answers are needed. |
+| Reset or Retrain → Active | Each PHY sends Req.Active after its adapter asked for Active, and answers the peer's request only then, with training complete. Both answers are needed. |
 | Active → Retrain, LinkReset, Disabled | Stall the adapter, drain, then one request and one response. The responder also stalls and drains before it answers. |
 | Active → L1, L2 | A request and a response in both directions. If the local adapter stays Active for 1 µs the answer is PMNAK; the requester shows Active.PMNAK until its adapter requests Active. |
-| L1 → Retrain, L2 → Reset | Req.Active wakes the peer, which goes through its `pl_clk_req` handshake first. |
+| L1 → Retrain, L2 → Reset | Req.Active wakes the peer, which goes through its `pl_clk_req` handshake first. After L2 the link trains again, so both sides then ask for Active anew. |
 | Any → LinkError | One request; the peer follows and responds. |
 
 A PHY has at most one request open, apart from LinkError. When requests cross,
@@ -203,8 +203,36 @@ or LinkError; new work and the peer's LinkReset or Disabled wait until then. A
 refused request is retried after at least 2 µs. The DP waits slightly longer than
 the UP, because with equal times the two could refuse each other forever.
 
-The remaining `link_o/peer_i` bundle carries only power, training done, trainable
-speed and width, and the peer state used to detect a lost link.
+**Training.** The PHYs know each other only through sideband messages, mainband
+data, and whether the partner's forwarded clock runs. `ucie_phy_ltsm` trains the
+link in these steps; each message is sent by both sides and answered by both:
+
+| Step | Messages | Result |
+| --- | --- | --- |
+| Find the partner | `SBINIT Out of Reset`, repeated until the partner's arrives, then once more; `SBINIT done req/resp` | Both sidebands work |
+| Parameters | `MBINIT.PARAM configuration req/resp` | Lower maximum speed |
+| Width | `MBTRAIN.REPAIR Apply degrade req/resp` | Lower width |
+| Mainband training | none; a fixed time | — |
+| Check | `MBTRAIN.LINKSPEED done`, `exit to repair`, or `exit to speed degrade` | Link up, or narrower, or one speed step lower and train again |
+
+Retrain from Active starts with `PHYRETRAIN.retrain start req/resp` and goes on
+from the mainband training step, after lowering speed or width if one side needs
+it. L1 exit starts directly at that step.
+
+| Event | Reaction |
+| --- | --- |
+| No answer within 8 ms, or a wrong message, during bring-up | `TRAINERROR Entry req/resp` (not during SBINIT), then training starts over. Repeated without limit; RDI stays in Reset. |
+| The same during Retrain or L1 exit | LinkError |
+| Partner's forwarded clock stops for `LOSS_CYCLES` in Active or Retrain | LinkError |
+| The same while trained but still in Reset | Presence drops, training starts over |
+| `SBINIT Out of Reset` in Active, Retrain, or L1: the partner restarted | LinkError; in L2 it is a wake-up |
+| Partner dies silently in L1 or L2, where its clock is off | Nothing until the next wake-up, which then times out |
+
+Deviations from the specification: the SBINIT clock pattern is not modeled; the
+width message carries the `pl_lnk_cfg` code instead of a lane map; of the MBINIT and
+MBTRAIN substates only the steps above exist; `PHYRETRAIN.retrain init` is not
+sent, because `LinkMgmt.RDI.Req.Retrain` already does its job here; entering LinkError
+exchanges only the RDI LinkError messages, not `TRAINERROR` as well.
 
 **Speed and width.** The PHY reports `pl_speedmode` (0–5: 4, 8, 12, 16, 24,
 32 GT/s) and `pl_lnk_cfg` (1–6: x8 to x256). They are meaningful only in Active
@@ -216,8 +244,8 @@ and Retrain; the PHY model drives a reserved code at other times. The adapter:
 - Raises `ERR_PHY` for a reserved code.
 - Forwards both values on FDI.
 
-In the PHY model the link trains to the lower result of the two sides. Retrain
-can only lower it; a pass through Reset is needed to raise it. `pl_trdy` is
+In the PHY model `phy_speed_i` and `phy_width_i` are the best each side can do, and
+training settles on the lower of the two. Retrain can only lower it; a pass through Reset is needed to raise it. `pl_trdy` is
 throttled to match: one 64B beat per clock at x64 and 8 GT/s, every 2 clocks at
 x32, up to every 16 clocks at x8 and 4 GT/s. This models the ratio only, not a
 physical line rate.
@@ -397,8 +425,9 @@ the RTL.
 | [rtl/ucie_adapter_datapath.sv](rtl/ucie_adapter_datapath.sv) | FDI assembly, per-protocol queues, ALMP/WRR arbiter, serializer, RX demultiplexer, flush accounting |
 | [rtl/ucie_arbmux.sv](rtl/ucie_arbmux.sv) | vLSMs, ALMP TX/RX, FDI state/handshakes, PM coordination |
 | [rtl/ucie_adapter_ctrl.sv](rtl/ucie_adapter_ctrl.sv) | Capability exchange, Adapter LSM, sideband credits, timers, errors |
-| [rtl/ucie_phy_model.sv](rtl/ucie_phy_model.sv) | Behavioral RDI state machine, PHY message exchange, stall, loss detection |
-| [rtl/ucie_mainband_channel.sv](rtl/ucie_mainband_channel.sv) | Fixed-delay mainband transport and corruption/injection |
+| [rtl/ucie_phy_model.sv](rtl/ucie_phy_model.sv) | Behavioral RDI state machine, PHY message exchange, stall, reaction to a lost link |
+| [rtl/ucie_phy_ltsm.sv](rtl/ucie_phy_ltsm.sv) | Link training: partner detection, speed and width, retrain, training errors, loss detection |
+| [rtl/ucie_mainband_channel.sv](rtl/ucie_mainband_channel.sv) | Fixed-delay mainband transport with forwarded-clock indication, and corruption/injection |
 | [rtl/ucie_sideband_transport.sv](rtl/ucie_sideband_transport.sv) | Shared transmit link: two adapter slots, credit return, arbitration with the PHY, delayed delivery |
 | [rtl/ucie_sideband_router.sv](rtl/ucie_sideband_router.sv) | Receive routing by destination, adapter receive queue |
 | [rtl/ucie_cxl_flit_link_top.sv](rtl/ucie_cxl_flit_link_top.sv) | Two endpoints and channel connections |
@@ -450,14 +479,17 @@ Not implemented or claimed:
   fixture flits and drive handshakes only.
 - PHY error signals (`pl_error`, `pl_cerror`, `pl_nferror`, `pl_trainerror`) and
   `pl_phyinrecenter`.
-- Training messages and lane supervision between PHYs (abstract `link_o/peer_i`); serial
-  sideband and lane training; electrical behavior; CDC and clock gating.
+- Lane training: calibration, repair, and data patterns are a fixed delay, and the
+  forwarded clock is one "running" bit. Serial sideband; electrical behavior; CDC and
+  clock gating.
+- A lost Active request between PHYs in Reset. The PHY waits there without limit for
+  a slow adapter and cannot tell the difference.
 - Retimer capability is rejected rather than supported.
 
 Passing these suites establishes the documented digital subset, not CXL or UCIe
 conformance.
 
 References: the repository's UCIe 1.0 specification (Sections 3.1–3.2, 3.6, 8.1,
-8.2, 10.1–10.2) and the [public CXL 3.0 specification](https://computeexpresslink.org/wp-content/uploads/2024/02/CXL-3.0-Specification.pdf)
+4.5.3, 7.1.2, 8.2, 10.1–10.2) and the [public CXL 3.0 specification](https://computeexpresslink.org/wp-content/uploads/2024/02/CXL-3.0-Specification.pdf)
 (Section 5, ARB/MUX and ALMPs; Section 4, flit formats; Appendix C). The PDFs
 are not build dependencies and are not redistributed here.

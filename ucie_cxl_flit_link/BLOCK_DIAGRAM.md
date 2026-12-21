@@ -33,25 +33,28 @@ handshakes but are not a CXL device.
    +------------------+------------------+  +------------------+------------------+
                       | RDI                                    | RDI
    +------------------v------------------+  +------------------v------------------+
-   | A.u_phy  ucie_phy_model             |<=link/peer=>| B.u_phy  ucie_phy_model    |
+   | A.u_phy  ucie_phy_model             |  | B.u_phy  ucie_phy_model             |
+   |   u_ltsm ucie_phy_ltsm (training)   |  |   u_ltsm ucie_phy_ltsm (training)   |
    +-------------------------------------+  +-------------------------------------+
 
-     A.u_phy TX --> [A.u_mainband: 512-bit data+valid, 2 clocks] --> B.u_phy RX
-     A.u_phy RX <-- [B.u_mainband: 512-bit data+valid, 2 clocks] <-- B.u_phy TX
+     A.u_phy TX --> [A.u_mainband: data+valid+clock on, 2 clocks] --> B.u_phy RX
+     A.u_phy RX <-- [B.u_mainband: data+valid+clock on, 2 clocks] <-- B.u_phy TX
      Sideband: one link per direction, shared by u_ctrl and u_phy (section 4)
 ```
 
 The “UCIe Adapter” is `u_arbmux`, `u_data`, and `u_ctrl` together; there is no
 wrapper module. `u_arbmux` is the CXL ARB/MUX and is the Protocol Layer of the
-Adapter LSM in `u_ctrl`. The two PHY models agree RDI state changes with
-real sideband messages. The remaining `link_o/peer_i` bundle stands in for training
-results and loss detection. All clocked modules
+Adapter LSM in `u_ctrl`. The two PHY models train the link and agree RDI
+state changes with sideband messages. Apart from the sideband and mainband there
+is no connection between the chiplets; the mainband channel also tells whether the
+sender's forwarded clock runs. All clocked modules
 share `clk` and active-low `rst_n`.
 
 Mainband carries CXL.io flits, CXL.cachemem flits, and ARB/MUX Link Management
 Packets (ALMPs), in UCIe Format 4 (256B) or, after a 68B negotiation, Format 2.
 Sideband carries capability exchange,
-`LinkMgmt.Adapter0.*` state messages, and the PHYs' `LinkMgmt.RDI.*` state messages.
+`LinkMgmt.Adapter0.*` state messages, the PHYs' `LinkMgmt.RDI.*`
+state messages, and their training messages.
 
 ## 2. Inside one adapter: data path
 
@@ -193,7 +196,8 @@ PM when every enabled vLSM is in PM > Active).
 
 ```text
    A.u_ctrl                          A.u_phy
-   adapter messages                  PHY messages (RDI state request/response)
+   adapter messages                  PHY messages: training (u_ltsm) first,
+                                     then RDI state request/response
    srcid 001b, dstid 101b            srcid 010b, dstid 110b
         | ^ ready/credit_return           | ^ ready
         v |                               v |
@@ -258,6 +262,7 @@ ucie_cxl_flit_link_top
     |   +-- gen_rx[0].u_rxq : ucie_sync_fifo  (CXL.io RX, 2048 bits x 4)
     |   +-- gen_rx[1].u_rxq : ucie_sync_fifo  (cachemem RX, 2048 bits x 4)
     +-- u_phy        : ucie_phy_model
+    |   +-- u_ltsm   : ucie_phy_ltsm
     +-- u_mainband   : ucie_mainband_channel   (this endpoint -> peer)
     +-- u_sideband   : ucie_sideband_transport (this endpoint -> peer)
     |   +-- u_queue  : ucie_sync_fifo  (adapter TX messages, 128 bits x 2)
@@ -285,7 +290,7 @@ package of shared types and functions. The link-level testbenches
 | 68B packer and unpacker | [ucie_flit68_tx.sv](rtl/ucie_flit68_tx.sv), [ucie_flit68_rx.sv](rtl/ucie_flit68_rx.sv) |
 | CRC calculation | [ucie_crc_gen.sv](rtl/ucie_crc_gen.sv) |
 | FIFO implementation, reused for all twelve queues | [ucie_sync_fifo.v](rtl/ucie_sync_fifo.v) |
-| PHY model | [ucie_phy_model.sv](rtl/ucie_phy_model.sv) |
+| PHY model: RDI states, training | [ucie_phy_model.sv](rtl/ucie_phy_model.sv), [ucie_phy_ltsm.sv](rtl/ucie_phy_ltsm.sv) |
 | Mainband pipeline | [ucie_mainband_channel.sv](rtl/ucie_mainband_channel.sv) |
 | Sideband transmit queue, arbiter, and pipeline | [ucie_sideband_transport.sv](rtl/ucie_sideband_transport.sv) |
 | Sideband receive router and queue | [ucie_sideband_router.sv](rtl/ucie_sideband_router.sv) |

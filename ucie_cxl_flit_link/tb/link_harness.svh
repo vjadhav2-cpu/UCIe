@@ -155,7 +155,8 @@ almp_ev_t almp_log[2][$];
 typedef struct {int cyc; logic [127:0] pkt;} sb_ev_t;
 sb_ev_t sb_log[2][$];
 sb_ev_t sb_txlog[2][$];          // Adapter packets accepted by each transport (before drop)
-sb_ev_t phy_log[2][$],phy_txlog[2][$]; // the same for PHY messages
+sb_ev_t phy_log[2][$],phy_txlog[2][$]; // the same for the PHY's RDI messages
+sb_ev_t trn_log[2][$];                 // training messages on the wire
 int grant_log[2][$];             // per direction: 0 io, 1 cm, 2 ALMP, 3 NOP
 int grant_cyc[2][$];
 int nop_wire[2];
@@ -175,7 +176,7 @@ task automatic reset_scoreboards();
             have_cur[e][p]=0; beat[e][p]=0; next_index[e][p]=0; pmnak_seen[e][p]=0;
             base_txf[e][p]=0; base_rxf[e][p]=0; base_rxg[e][p]=0; base_wire[e][p]=0;
         end
-        almp_log[e].delete(); sb_log[e].delete(); sb_txlog[e].delete(); phy_log[e].delete(); phy_txlog[e].delete(); grant_log[e].delete(); grant_cyc[e].delete();
+        almp_log[e].delete(); sb_log[e].delete(); sb_txlog[e].delete(); phy_log[e].delete(); trn_log[e].delete(); phy_txlog[e].delete(); grant_log[e].delete(); grant_cyc[e].delete();
         wq[e].delete(); zero_left[e]=0; hdr_seen[e]=0; beats68[e]=0; pds_wire[e]=0; flits68[e]=0;
         err68_at[e]=-1; err68_mask[e]='0;
         w_idx[e]=0; nop_wire[e]=0; alteration[e]='0; alt_pending[e]=0; rx_beats[e]=0;
@@ -408,7 +409,8 @@ always @(posedge clk) begin
             end
             if (sb_wire_valid_o[e]) begin
                 sb_ev_t ev; ev.cyc=cycle; ev.pkt=sb_wire_packet_o[e];
-                if (ev.pkt[58:56]==6) phy_log[e].push_back(ev); else sb_log[e].push_back(ev);
+                if (ev.pkt[58:56]==6 && !(ev.pkt[23:16] inside {1,2})) trn_log[e].push_back(ev);
+                else if (ev.pkt[58:56]==6) phy_log[e].push_back(ev); else sb_log[e].push_back(ev);
             end
             // ---- state hierarchy, coverage and invariants ------------------------
             seen_a[e][adapter_state_o[e]]=1; seen_r[e][rdi_state_o[e]]=1;

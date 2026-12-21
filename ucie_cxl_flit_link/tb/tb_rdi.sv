@@ -109,7 +109,7 @@ initial begin
     end
     start_case("RDI-03_presence_lost_before_Active",0); phy_wake_hold_i[0]=1;
     `WAIT_UNTIL(dut.rdi_wake_req==2'b11 && dut.rdi_req[1]==ST_ACTIVE, 200, "B requesting Active")
-    phy_enable_i[0]=0; tick(20);
+    phy_enable_i[0]=0; tick(26);       // B misses A's clock for T_LOSS
     // B saw presence drop: request back to NOP. A's pending wake must still finish.
     assert(dut.rdi_inband==0 && dut.rdi_req=='0 && rdi_state_o==0 && error_o==0)
         else $fatal(1,"RDI-03 presence loss");
@@ -202,18 +202,33 @@ initial begin
         all_queue(16); finish_good();
     end
     // ---------------- RDI-07 power lost while asleep ---------------------------------------
-    start_case("RDI-07_PHY_loss_in_L1");
-    sleep_link(ST_L1); phy_enable_i[1]=0;
-    `WAIT_UNTIL(error_o[0]!=0 && error_o[1]!=0, 400, "loss detected")
-    tick(20);
-    assert(dut.rdi_inband==0) else $fatal(1,"RDI-07 presence after loss");
-    phy_enable_i=3; all_goal(ST_ACTIVE); reconcile(1);
-    tick(T_LERR); error_clear_i=3; tick(); error_clear_i=0;
-    `WAIT_UNTIL(error_o==0, T_LERR+400, "LinkError exit")
-    bring_up(1,4000); all_queue(16); finish_good();
+    // The forwarded clock is off in L1, so nothing tells A that B's PHY died. B's
+    // own Adapter sees its PHY in Reset. A finds out when it wakes up or when B's
+    // PHY comes back.
+    for (int k=0;k<2;k++) begin
+        automatic int t0;
+        start_case(k!=0 ? "RDI-07_peer_PHY_returns_while_A_in_L1" : "RDI-07_PHY_loss_in_L1_found_at_wake");
+        sleep_link(ST_L1); phy_enable_i[1]=0;
+        `WAIT_UNTIL(error_o[1]!=0, 40, "B sees its PHY in Reset")
+        tick(400); assert(error_o[0]==0 && rdi_state_o[0]==ST_L1) else $fatal(1,"RDI-07 A left L1");
+        if (k==0) begin
+            for (int p=0;p<2;p++) goal[0][p]=ST_ACTIVE;
+            `WAIT_UNTIL(rdi_state_o[0]==ST_RETRAIN, 200, "A wakes") t0=cycle;
+            `WAIT_UNTIL(error_o[0]!=0, 3100, "loss detected")
+            assert(error_o[0]==ERR_PHY && cycle-t0>=2900) else $fatal(1,"RDI-07 error %0d after %0d",error_o[0],cycle-t0);
+            tick(20); assert(dut.rdi_inband==0) else $fatal(1,"RDI-07 presence after loss");
+        end else begin
+            phy_enable_i=3; `WAIT_UNTIL(error_o[0]!=0, 100, "restart noticed")
+        end
+        phy_enable_i=3; all_goal(ST_ACTIVE); reconcile(1);
+        tick(T_LERR); error_clear_i=3; tick(); error_clear_i=0;
+        `WAIT_UNTIL(error_o==0, T_LERR+400, "LinkError exit")
+        bring_up(1,4000); all_queue(16); finish_good();
+    end
     start_case("RDI-07_error_cleared_while_PHY_off");
-    sleep_link(ST_L1); phy_enable_i[1]=0;
-    `WAIT_UNTIL(error_o[0]!=0 && error_o[1]!=0, 400, "loss detected")
+    sleep_link(ST_L1); phy_enable_i[1]=0; tick(20);
+    for (int p=0;p<2;p++) goal[0][p]=ST_ACTIVE;
+    `WAIT_UNTIL(error_o[0]!=0 && error_o[1]!=0, 3300, "loss detected")
     tick(T_LERR+20); all_goal(ST_ACTIVE); reconcile(1);
     error_clear_i=3; tick(); error_clear_i=0;
     `WAIT_UNTIL(error_o==0, T_LERR+400, "errors cleared")
@@ -354,6 +369,12 @@ initial begin
         tick(10);
         assert(rdi_state_o[e]==ST_LINKERROR && error_o[e]==ERR_REMOTE && le(e,1)==1 && le(e,0)==0)
             else $fatal(1,"RDI-17 cause %0d, response %0d",error_o[e],le(e,1));
+        // The forged request claims that the other side failed. Asleep in L1, that
+        // side has no way to notice, so let it really fail.
+        if (g==ST_L1) begin
+            fdi_lp_linkerror_i[1-e][P_IO]=1; tick(); fdi_lp_linkerror_i='0;
+            `WAIT_UNTIL(error_o[1-e]!=0, 100, "other side")
+        end
         recover();
     end
     // ---------------- RDI-18 Adapter message for a sleeping Adapter -------------------------------------------
@@ -437,7 +458,8 @@ initial begin
         start_case($sformatf("RDI-22_message_sequences_%0s",f!=0?"68B":"256B"),0);
         if (f!=0) adapter_caps_i='{default:64'h82};
         bring_up();
-        for (int e=0;e<2;e++) assert(phy_seq(e)=="1.1 2.1") else $fatal(1,"RDI-22 bring-up %s",phy_seq(e));
+        for (int e=0;e<2;e++) assert(phy_seq(e)=="1.1 2.1" && trn_log[e].size()==10)
+            else $fatal(1,"RDI-22 bring-up %s, %0d training messages",phy_seq(e),trn_log[e].size());
         all_queue(8); wait_drained(); drop_phy_log(); clear_seen();
         retrain_req_i[0]=1; tick(); retrain_req_i=0;
         `WAIT_UNTIL(seen_a[0][ST_RETRAIN] && seen_a[1][ST_RETRAIN], 400, "Retrain")
@@ -452,8 +474,10 @@ initial begin
             for (int e=0;e<2;e++) assert(phy_log[e].size()==2 && count_phy(e,1,c)==1 && count_phy(e,2,c)==1)
                 else $fatal(1,"RDI-22 PM entry %s",phy_seq(e));
             all_goal(ST_ACTIVE); bring_up(1,4000);
-            for (int e=0;e<2;e++) assert(phy_log[e].size()==4 && count_phy(e,1,1)==1 && count_phy(e,2,1)==1)
+            // The request that ended L2 was only a wake-up; both ask again after training.
+            for (int e=0;e<2;e++) assert(count_phy(e,2,1)==1 && count_phy(e,1,1)<=1+k && count_phy(e,1,1)>=1)
                 else $fatal(1,"RDI-22 PM exit %s",phy_seq(e));
+            assert(count_phy(0,1,1)+count_phy(1,1,1)>=2+k) else $fatal(1,"RDI-22 no wake-up request");
         end
         drop_phy_log(); clear_seen(); all_goal(ST_NOP); goal[1][P_IO]=ST_DISABLED;
         `WAIT_UNTIL(rdi_state_o[0]==ST_DISABLED && rdi_state_o[1]==ST_DISABLED, 1000, "Disabled")
@@ -546,6 +570,24 @@ initial begin
         phy_sb_random=1; rdi_rand_hold=1; bring_up(1,4000);
         seeded_transitions(26,256);
         phy_sb_random=0; rdi_rand_hold=0; tick(); sb_phy_allow_i=3; phy_wake_hold_i=0; adapter_clk_hold_i=0;
+    end
+    // ---------------- RDI-27 training faults under real Adapters ------------------------------------------------------
+    // B's PHY restarts within a few clocks, so A sees {SBINIT Out of Reset} or a
+    // short gap of the forwarded clock, never the power itself.
+    for (int d=0;d<4;d++) begin
+        start_case($sformatf("RDI-27_PHY_restart_in_Active_%0d_clocks",1+5*d));
+        all_queue(32); tick(60); phy_enable_i[1]=0; tick(1+5*d); phy_enable_i=3;
+        `WAIT_UNTIL(error_o[0]!=0 && error_o[1]!=0, 60, "restart noticed")
+        assert(error_o[0] inside {ERR_PHY,ERR_REMOTE}) else $fatal(1,"RDI-27 cause %0d",error_o[0]);
+        recover();
+    end
+    // The PHYs time out, train again, and the Adapters notice nothing.
+    for (int k=0;k<10;k++) begin
+        start_case($sformatf("RDI-27_lost_training_message_%0d",k),0);
+        `WAIT_UNTIL(phy_txlog[k%2].size()>=k, 200, "training message")
+        sb_phy_drop_i[k%2]=1;
+        `WAIT_UNTIL(phy_txlog[k%2].size()>k, 200, "lost message") sb_phy_drop_i=0;
+        bring_up(1,8000); all_queue(16); finish_good();
     end
     print_coverage("rdi");
     $display("RDI SUMMARY: %0d cases passed, seed=%0d",cases,seed);

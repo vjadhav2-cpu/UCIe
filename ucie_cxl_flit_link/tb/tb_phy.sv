@@ -14,9 +14,11 @@ module tb_phy;
     logic [1:0] linkerror=0,stallreq,stallack=0,valid=0,trdy,rx_valid,ln_valid,ch_valid,remote;
     logic [1:0][511:0] data='0,rx_data,ln_data,ch_data;
     logic [1:0] allow=3,drop=0,inj_v=0;
+    bit drop_training=0;                // drop only training messages
     sb_packet_t inj,tx[2],lk[2],ph[2],ad[2];
     logic [1:0] tx_v,tx_r,lk_v,ph_v,pend,awk,ovf,ad_v;
-    logic [1:0][11:0] link;
+    logic [1:0] ck_tx,ck_rx;
+    logic [1:0][2:0] spd='{default:3'd1},wid='{default:3'd4},spd_o,wid_o;
     for (genvar e=0;e<2;e++) begin : g
         ucie_phy_model #(.READY_CYCLES(6),.RETRAIN_CYCLES(RTC),.LOSS_CYCLES(16),.LINKERROR_CYCLES(LERR),
             .PM_NAK_CYCLES(NAK),.HS_TIMEOUT_CYCLES(TMO)) u_phy(.clk(clk),.rst_n(rst_n),.enable_i(enable[e]),
@@ -27,15 +29,16 @@ module tb_phy;
             .lp_data_i(data[e]),.lp_valid_i(valid[e]),.lp_irdy_i(valid[e]),.pl_trdy_o(trdy[e]),
             .pl_data_o(rx_data[e]),.pl_valid_o(rx_valid[e]),.channel_data_o(ln_data[e]),
             .channel_valid_o(ln_valid[e]),.channel_data_i(ch_data[e]),.channel_valid_i(ch_valid[e]),
-            .speed_i(3'd1),.width_i(3'd4),.pl_speedmode_o(),.pl_lnk_cfg_o(),
+            .speed_i(spd[e]),.width_i(wid[e]),.pl_speedmode_o(spd_o[e]),.pl_lnk_cfg_o(wid_o[e]),
             .sb_packet_i(ph[e]),.sb_valid_i(ph_v[e]),.sb_fault_i(ovf[e]),.sb_packet_o(tx[e]),
             .sb_valid_o(tx_v[e]),.sb_ready_i(tx_r[e]),.sb_pending_i(pend[e]),.sb_adapter_awake_o(awk[e]),
-            .linkerror_remote_o(remote[e]),.link_o(link[e]),.peer_i(link[1-e]));
+            .linkerror_remote_o(remote[e]),.clk_on_o(ck_tx[e]),.clk_on_i(ck_rx[e]));
         ucie_mainband_channel u_mb(.clk(clk),.rst_n(rst_n),.data_i(ln_data[e]),.valid_i(ln_valid[e]),
-            .xor_mask_i('0),.data_o(ch_data[1-e]),.valid_o(ch_valid[1-e]));
+            .xor_mask_i('0),.data_o(ch_data[1-e]),.valid_o(ch_valid[1-e]),
+            .clk_on_i(ck_tx[e]),.clk_on_o(ck_rx[1-e]));
         ucie_sideband_transport u_sb(.clk(clk),.rst_n(rst_n),.allow_i(1'b1),.drop_i(1'b0),.packet_i('0),
             .xor_mask_i('0),.valid_i(1'b0),.ready_o(),.credit_return_o(),.phy_packet_i(tx[e]),
-            .phy_valid_i(tx_v[e]),.phy_allow_i(allow[e]),.phy_drop_i(drop[e]),.phy_ready_o(tx_r[e]),
+            .phy_valid_i(tx_v[e]),.phy_allow_i(allow[e]),.phy_drop_i(drop[e] && !(drop_training && tx[e][23:16] inside {1,2})),.phy_ready_o(tx_r[e]),
             .packet_o(lk[1-e]),.valid_o(lk_v[1-e]));
         ucie_sideband_router u_rt(.clk(clk),.rst_n(rst_n),.packet_i(inj_v[e] ? inj : lk[e]),
             .valid_i(lk_v[e] || inj_v[e]),.adapter_awake_i(awk[e]),.pending_o(pend[e]),.overflow_o(ovf[e]),
@@ -90,7 +93,30 @@ module tb_phy;
     // ------------------------- reference checks ------------------------------------
     int open_req[2]; logic [7:0] open_sc[2]; bit strict=1;
     int entered[2],first[2],last_beat[2]; logic [3:0] next_st[2]; // next_st: first state after Active
-    string log[2][$]; int q0[2];
+    string log[2][$],tlog[2][$]; int q0[2];      // RDI and training messages
+    // Training messages by {code,subcode}.
+    function automatic string tname(input logic [127:0] p);
+        case ({p[23:16],p[39:32]})
+            16'h9100: return "OOR"; 16'h9501: return "Req.SBINIT"; 16'h9a01: return "Rsp.SBINIT";
+            16'ha500: return $sformatf("Req.Param%0d",p[67:64]); 16'haa00: return $sformatf("Rsp.Param%0d",p[67:64]);
+            16'hba1e: return $sformatf("Req.Width%0d",p[55:40]); 16'hb51e: return "Rsp.Width";
+            16'hba19: return "Req.Done"; 16'hb519: return "Rsp.Done";
+            16'hba17: return "Req.Repair"; 16'hb517: return "Rsp.Repair";
+            16'hba18: return "Req.Slower"; 16'hb518: return "Rsp.Slower";
+            16'hc501: return $sformatf("Req.Start%0d",p[55:40]); 16'hca01: return $sformatf("Rsp.Start%0d",p[55:40]);
+            16'he500: return "Req.TrainError"; 16'hea00: return "Rsp.TrainError";
+            default: return "?";
+        endcase
+    endfunction
+    // Raw format of a training message. Only MBINIT.PARAM has data: maximum
+    // speed in [3:0] and the continuous-clock request in [9].
+    function automatic bit tform(input logic [127:0] p);
+        automatic bit d=p[39:32]==0 && p[23:16] inside {8'ha5,8'haa};
+        automatic logic [15:0] info=p[55:40];
+        return tname(p)!="?" && p===ref_sb_packet(d,p[23:16],p[39:32],info,d ? (64'h200 | 64'(p[67:64])) : 64'h0,1) &&
+            (info==0 || (p[23:16]==8'h91 && info==1) || ({p[23:16],p[39:32]}==16'hba1e && info<8) ||
+             (p[23:16] inside {8'hc5,8'hca} && info inside {1,2,4}));
+    endfunction
     function automatic string mname(input logic [127:0] p);
         string s;
         case (p[39:32])
@@ -103,7 +129,7 @@ module tb_phy;
         cycle++;
         for (int e=0;e<2;e++) begin
             taken[e]=valid[e] && trdy[e];
-            if (!rst_n) begin sent[e]=0; got[e]=0; open_req[e]=0; log[e].delete(); old[e]=ST_RESET; seen[e]=0; end
+            if (!rst_n) begin sent[e]=0; got[e]=0; open_req[e]=0; log[e].delete(); tlog[e].delete(); old[e]=ST_RESET; seen[e]=0; end
             else begin
                 seen[e][sts[e]]=1;
                 if (taken[e]) sent[e]++;
@@ -112,7 +138,18 @@ module tb_phy;
                     got[e]++;
                 end
                 if (strict) assert(!(ch_valid[e] && !rx_valid[e])) else $fatal(1,"%s: beat arrived at %0d in state %0d",name,e,sts[e]);
-                if (tx_v[e] && tx_r[e]) begin
+                if (tx_v[e] && tx_r[e] && !(tx[e][23:16] inside {1,2})) begin
+                    assert(tform(tx[e])) else $fatal(1,"%s: training message format %h",name,tx[e]);
+                    tlog[e].push_back(tname(tx[e]));
+                    // Training starts over: an Active request of the last attempt is void.
+                    if (tname(tx[e])=="OOR") begin
+                        open_req[e]=0;
+                        if (strict) assert(cycle-entered[e]>=6) else $fatal(1,"%s: Reset left after %0d clocks",name,cycle-entered[e]);
+                    end
+                    // One clock late at most: the state was left while the message waited.
+                    if (strict) assert(sts[e] inside {ST_RESET,ST_RETRAIN} || old[e] inside {ST_RESET,ST_RETRAIN})
+                        else $fatal(1,"%s: %s from %0d in state %0d",name,tname(tx[e]),e,sts[e]);
+                end else if (tx_v[e] && tx_r[e]) begin
                     automatic logic [7:0] sc=tx[e][39:32];
                     assert(tx[e][63:0]==ref_sb_packet(0,tx[e][23:16],sc,0,0,1)[63:0]) else $fatal(1,"%s: PHY message format",name);
                     log[e].push_back(mname(tx[e]));
@@ -126,6 +163,10 @@ module tb_phy;
                     end
                 end
                 if (old[e]!=sts[e]) entered[e]=cycle;
+                // The forwarded clock runs on a live link and stops everywhere else.
+                if (old[e]==sts[e] && cycle-entered[e]>1) assert(
+                    sts[e] inside {ST_ACTIVE,ST_PMNAK,ST_RETRAIN} ? ck_tx[e] || !enable[e] : sts[e]==ST_RESET || !ck_tx[e])
+                    else $fatal(1,"%s: forwarded clock %b at %0d in state %0d",name,ck_tx[e],e,sts[e]);
                 if (old[e] inside {ST_ACTIVE,ST_PMNAK} && !(sts[e] inside {ST_ACTIVE,ST_PMNAK}) && next_st[e]==0) next_st[e]=sts[e];
                 // Messages that let a side leave Active keep the same margin behind
                 // the last beat.
@@ -136,7 +177,7 @@ module tb_phy;
                 // Retrain is finished before Active is confirmed.
                 if (sts[e]==ST_ACTIVE && !(old[e] inside {ST_ACTIVE,ST_PMNAK})) first[e]=cycle;
                 if (taken[e]) assert(cycle-first[e]>=4) else $fatal(1,"%s: beat %0d clocks after Active",name,cycle-first[e]);
-                if (sts[e]==ST_RETRAIN && tx_v[e] && tx_r[e] && mname(tx[e])=="Rsp.Active")
+                if (sts[e]==ST_RETRAIN && tx_v[e] && tx_r[e] && tx[e][23:16]==2 && mname(tx[e])=="Rsp.Active")
                     assert(cycle-entered[e]>=RTC) else $fatal(1,"%s: Active confirmed %0d clocks into Retrain",name,cycle-entered[e]);
                 if (sts[e]!=old[e]) begin
                     n_trans[old[e]][sts[e]]++;
@@ -145,7 +186,8 @@ module tb_phy;
                         assert(q0[e][0] && q0[e][1]) else $fatal(1,"%s: left Active without stall",name);
                     // Going down cancels an unanswered Active request on both sides.
                     if (sts[e] inside {ST_LINKRESET,ST_DISABLED,ST_LINKERROR} && open_req[e]==1 && open_sc[e]==1) open_req[e]=0;
-                    if (sts[e]==ST_LINKERROR) open_req[e]=0;
+                    // Through Reset the link trains again, which voids a wake-up request.
+                    if (sts[e] inside {ST_LINKERROR,ST_RESET}) open_req[e]=0;
                 end
                 old[e]=sts[e]; q0[e]={30'b0,stallreq[e],stallack[e]};
             end
@@ -158,7 +200,8 @@ module tb_phy;
         return dump_name!="" && name.len()>=dump_name.len() && name.substr(0,dump_name.len()-1)==dump_name;
     endfunction
     always @(posedge clk) if (rst_n && dumping()) for (int e=0;e<2;e++) begin
-        if (tx_v[e] && tx_r[e]) $display("  %0d side %0d sends %s",cycle,e,mname(tx[e]));
+        if (tx_v[e] && tx_r[e]) $display("  %0d side %0d sends %s",cycle,e,
+            tx[e][23:16] inside {1,2} ? mname(tx[e]) : tname(tx[e]));
         if (sts[e]!=old[e]) $display("  %0d side %0d state %0d -> %0d (request %0d)",cycle,e,old[e],sts[e],req[e]);
     end
     task automatic tick(input int n=1); repeat(n) @(negedge clk); endtask
@@ -168,8 +211,10 @@ module tb_phy;
     endtask
     task automatic start(input string n,input bit s=1);
         name=n; rst_n=0; strict=s; want='{default:ST_ACTIVE}; hold_active=0; random_delay=0; traffic=3; enable=3;
-        allow=3; drop=0; linkerror=0; retrain=0; inj_v=0; tick(4); rst_n=1; until_both(ST_ACTIVE); tick(20);
-        log[0].delete(); log[1].delete(); next_st='{0,0};
+        allow=3; drop=0; linkerror=0; retrain=0; inj_v=0;
+        spd='{default:3'd1}; wid='{default:3'd4}; tick(4); rst_n=1; until_both(ST_ACTIVE); tick(20);
+        for (int e=0;e<2;e++) begin log[e].delete(); tlog[e].delete(); end
+        next_st='{0,0};
     endtask
     task automatic pass();
         want='{default:ST_ACTIVE}; random_delay=0; allow=3; hold_active=0; until_both(ST_ACTIVE,3000);
@@ -183,6 +228,32 @@ module tb_phy;
         foreach (log[e][i]) s={s,i>0 ? " " : "",log[e][i]};
         assert(s==want_log) else $fatal(1,"%s: %0d sent '%s', expected '%s'",name,e,s,want_log);
         log[e].delete();
+    endtask
+    localparam string BRINGUP="OOR OOR Req.SBINIT Rsp.SBINIT Req.Param1 Rsp.Param1 Req.Width4 Rsp.Width";
+    function automatic string tseq(input int e);
+        string s="";
+        foreach (tlog[e][i]) if (i==0) s=tlog[e][i]; else s={s," ",tlog[e][i]};
+        return s;
+    endfunction
+    task automatic expect_tlog(input int e,input string want_log);
+        assert(tseq(e)==want_log) else $fatal(1,"%s: %0d trained with '%s', expected '%s'",name,e,tseq(e),want_log);
+    endtask
+    // Reset with one or both sides held, without waiting for Active.
+    task automatic cold(input string n,input bit s=0);
+        name=n; rst_n=0; strict=s; want='{default:ST_ACTIVE}; hold_active=0; random_delay=0; traffic=3; enable=3;
+        allow=3; drop=0; linkerror=0; retrain=0; inj_v=0; spd='{default:3'd1}; wid='{default:3'd4}; tick(4); rst_n=1;
+    endtask
+    task automatic until_state(input int e,input logic [3:0] s,input int bound);
+        for (int c=0;c<bound;c++) begin if (sts[e]==s) return; tick(); end
+        $fatal(1,"%s: side %0d in state %0d, expected %0d; trained %s / %s",name,e,sts[e],s,tseq(0),tseq(1));
+    endtask
+    task automatic check_rate(input int s,w);
+        for (int e=0;e<2;e++) assert(int'(spd_o[e])==s && int'(wid_o[e])==w)
+            else $fatal(1,"%s: speed %0d width %0d at %0d, expected %0d/%0d",name,spd_o[e],wid_o[e],e,s,w);
+    endtask
+    task automatic inject_raw(input int e,input logic [127:0] p);
+        while (lk_v[e]) tick();
+        inj=p; inj_v[e]=1; tick(); inj_v=0;
     endtask
     task automatic inject(input int e,input logic [7:0] code,sc,input logic [15:0] info=0);
         while (lk_v[e]) tick();
@@ -200,6 +271,7 @@ module tb_phy;
             name="PHY-01_bringup"; tick(4); rst_n=1; until_both(ST_ACTIVE); tick(10);
             for (int e=0;e<2;e++) begin
                 assert(log[e].size()==2 && log[e][0]=="Req.Active" && log[e][1]=="Rsp.Active") else $fatal(1,"bring-up %p",log[e]);
+                expect_tlog(e,{BRINGUP," Req.Done Rsp.Done"});
             end
             pass();
         end
@@ -330,6 +402,183 @@ module tb_phy;
             automatic logic [7:0] u[6]='{1,2,4,9,11,12}; inject(0,2,u[m]); tick(4);
         end
         assert(sts[0]==ST_ACTIVE && log[0].size()==0) else $fatal(1,"PHY-08 reaction"); pass();
+        // PHY-10 power-up at different times
+        for (int e=0;e<2;e++) for (int d=1;d<80;d+=3) begin
+            cold($sformatf("PHY-10_%0d_powers_up_%0d_clocks_late",e,d),1); enable[e]=0;
+            repeat(d) begin tick(); assert(sts=='0 && inband==0) else $fatal(1,"%s: presence without a partner",name); end
+            enable[e]=1; until_both(ST_ACTIVE,300); pass();
+        end
+        cold("PHY-10_powers_up_after_several_timeouts",1); enable[0]=0; tick(3*TMO+77);
+        assert(inband==0 && tlog[1].size()>3*TMO/17-6 && tlog[1][$]=="OOR") else $fatal(1,"%s: %p",name,tlog[1]);
+        enable[0]=1; until_both(ST_ACTIVE,300); pass();
+        // PHY-11 one side loses power for a moment at every step of bring-up.
+        begin
+            automatic int worst=0;
+            for (int e=0;e<2;e++) for (int d=1;d<90;d++) begin
+                automatic int c0;
+                cold($sformatf("PHY-11_power_glitch_at_%0d_after_%0d",e,d)); tick(d);
+                enable[e]=0; tick(1+d%7); enable[e]=1; c0=cycle;
+                tick(20); until_both(ST_ACTIVE,4*TMO); if (cycle-c0>worst) worst=cycle-c0; pass();
+            end
+            // Every restart is recognized from messages, without waiting for a timeout.
+            assert(worst<TMO) else $fatal(1,"PHY-11: recovery took %0d clocks",worst);
+            $display("INFO longest recovery from a power glitch: %0d clocks, timeout %0d",worst,TMO);
+        end
+        // PHY-12 a lost partner is found without seeing its state
+        for (int e=0;e<2;e++) begin
+            automatic int c0;
+            start($sformatf("PHY-12_%0d_dies_in_Active",e),0); enable[e]=0; c0=cycle; until_state(1-e,ST_LINKERROR,40);
+            assert(cycle-c0>=16 && cycle-c0<=24 && remote[1-e]==0) else $fatal(1,"%s: after %0d",name,cycle-c0);
+            tick(); assert(inband==0) else $fatal(1,"%s: presence kept",name);
+            enable=3; pass();
+            start($sformatf("PHY-12_%0d_dies_in_Retrain",e),0); hold_active=3; retrain[0]=1; tick(); retrain=0; until_both(ST_RETRAIN);
+            tick(60); enable[e]=0; c0=cycle; until_state(1-e,ST_LINKERROR,40);
+            assert(cycle-c0<=24 && remote[1-e]==0) else $fatal(1,"%s: after %0d",name,cycle-c0);
+            enable=3; pass();
+            start($sformatf("PHY-12_%0d_dies_before_Active",e),0); rst_n=0; tick(4); hold_active=3; rst_n=1; tick(100);
+            assert(inband==3) else $fatal(1,"%s: no presence",name);
+            enable[e]=0; tick(24); assert(inband==0 && sts=='0) else $fatal(1,"%s: presence kept",name);
+            enable=3; pass();
+            // Asleep, nothing tells the partner; its wake-up request stays unanswered.
+            start($sformatf("PHY-12_%0d_dies_in_L1_peer_wakes",e),0); want='{default:ST_L1}; until_both(ST_L1); tick(20);
+            enable[e]=0; tick(TMO+100); assert(sts[1-e]==ST_L1) else $fatal(1,"%s: left L1",name);
+            want[1-e]=ST_ACTIVE; until_state(1-e,ST_RETRAIN,20); c0=cycle; until_state(1-e,ST_LINKERROR,TMO+40);
+            assert(cycle-c0>=TMO-10) else $fatal(1,"%s: after %0d",name,cycle-c0);
+            enable=3; pass();
+            start($sformatf("PHY-12_%0d_restarts_in_L1",e),0); want='{default:ST_L1}; until_both(ST_L1); tick(20);
+            enable[e]=0; tick(5); enable[e]=1; until_state(1-e,ST_LINKERROR,60);
+            assert(remote[1-e]==0) else $fatal(1,"%s: cause",name); pass();
+            // L2 ends in Reset anyway: a restarted partner is a wake-up, not an error.
+            start($sformatf("PHY-12_%0d_restarts_in_L2",e),0); want='{default:ST_L2}; until_both(ST_L2); tick(20); seen='{default:0};
+            enable[e]=0; tick(5); enable[e]=1; until_state(1-e,ST_RESET,60); pass();
+            assert(!seen[0][ST_LINKERROR] && !seen[1][ST_LINKERROR]) else $fatal(1,"%s: LinkError",name);
+            // Restart so fast that the clock supervision cannot see it.
+            start($sformatf("PHY-12_%0d_restarts_before_Active",e),0); rst_n=0; tick(4); hold_active=3; rst_n=1; tick(100);
+            enable[e]=0; tick(); enable[e]=1; tick(15); hold_active=0; pass();
+            assert(tlog[1-e].size()==19) else $fatal(1,"%s: did not train again: %s",name,tseq(1-e));
+        end
+        // PHY-13 the lower speed and width win
+        for (int k=0;k<40;k++) begin
+            automatic int s0=$urandom_range(5),s1=$urandom_range(5),w0=$urandom_range(6,1),w1=$urandom_range(6,1);
+            cold($sformatf("PHY-13_speed_%0d_%0d_width_%0d_%0d",s0,s1,w0,w1),1); spd={3'(s1),3'(s0)}; wid={3'(w1),3'(w0)};
+            until_both(ST_ACTIVE); tick(20); check_rate(s0<s1 ? s0 : s1,w0<w1 ? w0 : w1); pass();
+        end
+        // PHY-14 degrade on Retrain: exact messages, one speed step per pass
+        for (int k=0;k<6;k++) begin
+            automatic string x[2];
+            automatic int s=k inside {1,3,4,5} ? (k==4 ? 2 : 0) : 1,w=k inside {2,3,5} ? 3 : 4,e=k%2;
+            start($sformatf("PHY-14_degrade_%0d",k));
+            if (k==4) begin spd='{default:3'd5}; rst_n=0; tick(4); rst_n=1; until_both(ST_ACTIVE); tick(20); tlog[0].delete(); tlog[1].delete(); end
+            case (k)
+                0: x='{2{"Req.Start1 Rsp.Start1 Req.Done Rsp.Done"}};
+                1: begin spd[1]=0; x[1]="Req.Start2 Rsp.Start2 Req.Done Rsp.Done"; x[0]="Req.Start1 Rsp.Start2 Req.Done Rsp.Done"; end
+                2: begin wid[0]=3; x[0]="Req.Start4 Rsp.Start4 Req.Width3 Rsp.Width Req.Done Rsp.Done";
+                    x[1]="Req.Start1 Rsp.Start4 Req.Width4 Rsp.Width Req.Done Rsp.Done"; end
+                // One side needs a lower speed, the other fewer lanes: speed first.
+                3: begin spd[1]=0; wid[0]=3; x[0]="Req.Start4 Rsp.Start2 Req.Repair Req.Width3 Rsp.Width Req.Done Rsp.Done";
+                    x[1]="Req.Start2 Rsp.Start2 Req.Done Rsp.Repair Req.Width4 Rsp.Width Req.Done Rsp.Done"; end
+                4: begin spd[0]=2; x[0]="Req.Start2 Rsp.Start2 Req.Slower Req.Slower Req.Done Rsp.Done";
+                    x[1]="Req.Start1 Rsp.Start2 Req.Done Rsp.Slower Req.Done Rsp.Slower Req.Done Rsp.Done"; end
+                default: begin spd[1]=0; wid[1]=3; x[1]="Req.Start2 Rsp.Start2 Req.Repair Req.Width3 Rsp.Width Req.Done Rsp.Done";
+                    x[0]="Req.Start1 Rsp.Start2 Req.Done Rsp.Repair Req.Width4 Rsp.Width Req.Done Rsp.Done"; end
+            endcase
+            retrain[e]=1; tick(); retrain=0; until_both(ST_RETRAIN); until_both(ST_ACTIVE); tick(20);
+            for (int i=0;i<2;i++) expect_tlog(i,x[i]);
+            check_rate(s,w);
+            // Better lanes do not help until Reset; they do after it.
+            spd='{default:3'd1}; wid='{default:3'd4}; retrain[0]=1; tick(); retrain=0; until_both(ST_RETRAIN); until_both(ST_ACTIVE); tick(20);
+            check_rate(s<1 ? s : 1,w);
+            want='{default:ST_LINKRESET}; until_both(ST_LINKRESET); want='{default:ST_ACTIVE}; until_both(ST_ACTIVE); tick(20);
+            check_rate(1,4); pass();
+        end
+        // Different results of the same pass cross on the wire.
+        for (int d=0;d<6;d++) begin
+            cold($sformatf("PHY-14_crossing_results_%0d",d),1);
+            for (int c=0;c<200 && !(tlog[0].size()==8 && tlog[1].size()==8);c++) tick();
+            spd[0]=0; wid[1]=3;
+            for (int c=0;c<100 && tlog[0].size()==8;c++) begin allow[1]=0; tick(); end
+            tick(d); allow=3; until_both(ST_ACTIVE); tick(20); check_rate(0,3);
+            assert(tlog[0][8]=="Req.Slower" && tlog[1][9]=="Rsp.Slower" && tlog[0][9]!="Rsp.Repair") else $fatal(1,"%s: %p %p",name,tlog[0],tlog[1]);
+            pass();
+        end
+        // L1 exit checks the link again without the retrain exchange.
+        start("PHY-14_degrade_on_L1_exit"); want='{default:ST_L1}; until_both(ST_L1); tick(20); wid[0]=2; want[0]=ST_ACTIVE;
+        until_both(ST_ACTIVE); tick(20); check_rate(1,2);
+        expect_tlog(0,"Req.Repair Req.Width2 Rsp.Width Req.Done Rsp.Done"); pass();
+        // PHY-15 each training message lost once
+        for (int e=0;e<2;e++) for (int k=0;k<10;k++) begin
+            cold($sformatf("PHY-15_%0d_loses_training_message_%0d",e,k),1);
+            for (int c=0;c<200 && tlog[e].size()<k;c++) tick();
+            drop[e]=1; for (int c=0;c<200 && tlog[e].size()<=k;c++) tick(); drop=0;
+            until_both(ST_ACTIVE,4*TMO); pass();
+        end
+        for (int e=0;e<2;e++) for (int k=0;k<4;k++) begin
+            start($sformatf("PHY-15_%0d_loses_retrain_message_%0d",e,k),0); retrain[0]=1; tick(); retrain=0;
+            for (int c=0;c<200 && tlog[e].size()<k;c++) tick();
+            drop[e]=1; for (int c=0;c<200 && tlog[e].size()<=k;c++) tick(); drop=0;
+            for (int c=0;c<2*TMO && !(seen[0][ST_LINKERROR] && seen[1][ST_LINKERROR]);c++) tick();
+            assert(seen[0][ST_LINKERROR] && seen[1][ST_LINKERROR]) else $fatal(1,"%s: no LinkError",name); pass();
+        end
+        // PHY-16 wrong training messages. During bring-up: TRAINERROR handshake and
+        // a new start, RDI stays in Reset. On a live link: LinkError.
+        for (int k=0;k<6;k++) begin
+            automatic int step=k inside {2,3} ? 6 : 4;
+            automatic logic [127:0] m;
+            case (k)
+                0: m=ref_sb_packet(0,8'hba,8'h19,0,0,1);          // link speed done during PARAM
+                1: m=ref_sb_packet(1,8'haa,8'h00,0,64'h205,1);    // wrong common speed
+                2: m=ref_sb_packet(1,8'ha5,8'h00,0,64'h201,1);    // parameters twice
+                3: m=ref_sb_packet(0,8'hc5,8'h01,1,0,1);          // retrain during bring-up
+                4: m=ref_sb_packet(0,8'h95,8'h01,0,0,1);          // SBINIT done twice
+                default: m=ref_sb_packet(0,8'he5,8'h00,0,0,1);    // TRAINERROR Entry req
+            endcase
+            cold($sformatf("PHY-16_wrong_message_in_bringup_%0d",k),1);
+            for (int c=0;c<200 && tlog[0].size()<=step;c++) tick();
+            inject_raw(0,m); until_both(ST_ACTIVE,4*TMO);
+            assert(k==5 ? tlog[0][step+1]=="Rsp.TrainError" || tlog[0][step+2]=="Rsp.TrainError" :
+                   tlog[0].size()>12 && tlog[1].size()>12) else $fatal(1,"%s: %s",name,tseq(0));
+            if (k!=5) begin
+                automatic int n[2]='{0,0};
+                for (int e=0;e<2;e++) foreach (tlog[e][i]) if (tlog[e][i]==(e!=0 ? "Rsp.TrainError" : "Req.TrainError")) n[e]++;
+                assert(n[0]==1 && n[1]==1) else $fatal(1,"%s: handshake %s / %s",name,tseq(0),tseq(1));
+            end
+            pass();
+        end
+        for (int k=0;k<5;k++) begin
+            automatic logic [127:0] m;
+            case (k)
+                0: m=ref_sb_packet(0,8'h91,8'h00,1,0,1); 1: m=ref_sb_packet(0,8'h95,8'h01,0,0,1);
+                2: m=ref_sb_packet(1,8'ha5,8'h00,0,64'h201,1); 3: m=ref_sb_packet(0,8'he5,8'h00,0,0,1);
+                default: m=ref_sb_packet(0,8'h95,8'h07,0,0,1);    // not a training message
+            endcase
+            start($sformatf("PHY-16_wrong_message_in_Active_%0d",k),0); inject_raw(k%2,m); until_state(k%2,ST_LINKERROR,8);
+            assert(remote[k%2]==0 && (k!=3 || tlog[1][$]=="Rsp.TrainError" || tx_v[1])) else $fatal(1,"%s: cause",name); pass();
+        end
+        start("PHY-16_late_training_responses_ignored");
+        inject_raw(0,ref_sb_packet(0,8'h9a,8'h01,0,0,1)); inject_raw(0,ref_sb_packet(0,8'hb5,8'h19,0,0,1));
+        inject_raw(0,ref_sb_packet(0,8'hea,8'h00,0,0,1)); tick(5); pass();
+        // Stall responses to LINKSPEED done keep training open.
+        cold("PHY-16_Stall_response_extends_training",1);
+        for (int c=0;c<200 && tlog[1].size()<9;c++) tick();
+        allow[1]=0;
+        repeat(6) begin tick(TMO/2); inject_raw(0,ref_sb_packet(0,8'hb5,8'h19,16'hffff,0,1)); inject_raw(1,ref_sb_packet(0,8'hb5,8'h19,16'hffff,0,1)); end
+        assert(sts=='0 && tlog[0].size()==10) else $fatal(1,"%s: %s / %s",name,tseq(0),tseq(1)); allow=3; until_both(ST_ACTIVE,100); pass();
+        // PHY-17 random power cuts, lost training messages, and sideband pauses:
+        // whatever happened, the link comes up again by itself. (A lost Active
+        // request in Reset is not covered: the PHY waits for a slow Adapter there.)
+        for (int r=0;r<40;r++) begin
+            cold($sformatf("PHY-17_random_faults_%0d",r)); drop_training=1;
+            repeat(60) begin
+                automatic int k=$urandom_range(9);
+                if (k<3) enable[k%2]=0; else if (k<5) drop[k%2]=1; else if (k==5) retrain=2'($urandom);
+                else if (k==6) want='{default:targets[$urandom_range(4)]}; else if (k==7) begin spd[0]=3'($urandom_range(5)); wid[1]=3'($urandom_range(6,1)); end
+                tick($urandom_range(12,1)); enable=3; drop=0; retrain=0;
+                repeat($urandom_range(60)) begin allow=r%2==0 ? 2'b11 : 2'($urandom); tick(); end
+                want='{default:ST_ACTIVE};
+            end
+            allow=3; tick(6*TMO); until_both(ST_ACTIVE,TMO); tick(40); assert(spd_o[0]==spd_o[1] && wid_o[0]==wid_o[1]) else $fatal(1,"%s: unequal result",name);
+            drop_training=0; pass();
+        end
         // PHY-09 seeded: random targets, delays, sideband pauses, local retrains
         for (int r=0;r<40;r++) begin
             start($sformatf("PHY-09_random_%0d",r)); random_delay=2'($urandom); 
