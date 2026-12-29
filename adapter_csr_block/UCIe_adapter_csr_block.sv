@@ -6,9 +6,12 @@ module UCIe_adapter_csr_block
     input  logic        clk,
     input  logic        rst_n,
 
-    // SW register access (DWORD-aligned, 4KB space)
+    // SW register access (DWORD-aligned). csr_dvsec_sel picks the space:
+    //   0: D2D Adapter registers, first 4KB of the D2D/PHY block (UCIe 1.0 7.5.3)
+    //   1: UCIe Link DVSEC registers (UCIe 1.0 7.5.1)
     input  logic        csr_wr_en,
     input  logic        csr_rd_en,
+    input  logic        csr_dvsec_sel,
     input  logic [11:0] csr_addr,
     input  logic [31:0] csr_wdata,
     output logic [31:0] csr_rdata,
@@ -72,6 +75,11 @@ module UCIe_adapter_csr_block
     input  logic [31:0] hw_fin_adp_cap_lo,
     input  logic [31:0] hw_fin_adp_cap_hi,
     input  logic        hw_cap_log_valid,
+    input  logic [31:0] hw_adv_cxl_cap_lo,
+    input  logic [31:0] hw_adv_cxl_cap_hi,
+    input  logic [31:0] hw_fin_cxl_cap_lo,
+    input  logic [31:0] hw_fin_cxl_cap_hi,
+    input  logic        hw_cxl_cap_log_valid,
 
     // config outputs to adapter datapath / PHY
     output logic        cfg_raw_mode_en,
@@ -98,19 +106,18 @@ module UCIe_adapter_csr_block
     logic [31:0] rdata_cfg, rdata_lnk, rdata_err, rdata_sts;
     logic        rvalid_cfg, rvalid_lnk, rvalid_err, rvalid_sts;
 
-    wire hw_correctable_err_any = hw_crc_error | hw_adp_lsm_retrain |
-                                  hw_corr_internal_error | hw_sb_corr_err_msg;
-    wire hw_uncorr_nonfatal_any = hw_sb_nonfatal_err_msg;
-    wire hw_uncorr_fatal_any    = hw_adapter_timeout | hw_receiver_overflow |
-                                  hw_internal_error | hw_sb_fatal_err_msg |
-                                  hw_invalid_param_exchange;
+    logic [CSR_ADDR_W-1:0] addr_i;
+    assign addr_i = {csr_dvsec_sel, csr_addr};
+
+    // Link Status error bits follow the D2D error Mask and Severity registers.
+    logic evt_correctable, evt_uncorr_nonfatal, evt_uncorr_fatal;
 
     UCIe_config_regs u_config_regs (
         .clk                        (clk),
         .rst_n                      (rst_n),
         .wr_en                      (csr_wr_en),
         .rd_en                      (csr_rd_en),
-        .addr                       (csr_addr),
+        .addr                       (addr_i),
         .wdata                      (csr_wdata),
         .rdata                      (rdata_cfg),
         .rdata_valid                (rvalid_cfg),
@@ -140,7 +147,7 @@ module UCIe_adapter_csr_block
         .rst_n                  (rst_n),
         .wr_en                  (csr_wr_en),
         .rd_en                  (csr_rd_en),
-        .addr                   (csr_addr),
+        .addr                   (addr_i),
         .wdata                  (csr_wdata),
         .rdata                  (rdata_lnk),
         .rdata_valid            (rvalid_lnk),
@@ -152,9 +159,9 @@ module UCIe_adapter_csr_block
         .hw_link_training       (hw_link_training),
         .hw_link_status_changed (hw_link_status_changed),
         .hw_auto_bw_changed     (hw_auto_bw_changed),
-        .hw_correctable_err     (hw_correctable_err_any),
-        .hw_uncorr_nonfatal_err (hw_uncorr_nonfatal_any),
-        .hw_uncorr_fatal_err    (hw_uncorr_fatal_any),
+        .hw_correctable_err     (evt_correctable),
+        .hw_uncorr_nonfatal_err (evt_uncorr_nonfatal),
+        .hw_uncorr_fatal_err    (evt_uncorr_fatal),
         .irq_link_event         (irq_link_event),
         .irq_link_error         (irq_link_error)
     );
@@ -164,7 +171,7 @@ module UCIe_adapter_csr_block
         .rst_n                     (rst_n),
         .wr_en                     (csr_wr_en),
         .rd_en                     (csr_rd_en),
-        .addr                      (csr_addr),
+        .addr                      (addr_i),
         .wdata                     (csr_wdata),
         .rdata                     (rdata_err),
         .rdata_valid               (rvalid_err),
@@ -192,7 +199,10 @@ module UCIe_adapter_csr_block
         .hw_parity_log1_hi         (hw_parity_log1_hi),
         .ucerr_masked              (ucerr_masked),
         .ucerr_severity            (ucerr_severity),
-        .cerr_masked               (cerr_masked)
+        .cerr_masked               (cerr_masked),
+        .evt_correctable           (evt_correctable),
+        .evt_uncorr_nonfatal       (evt_uncorr_nonfatal),
+        .evt_uncorr_fatal          (evt_uncorr_fatal)
     );
 
     UCIe_status_regs u_status_regs (
@@ -200,7 +210,7 @@ module UCIe_adapter_csr_block
         .rst_n             (rst_n),
         .wr_en             (csr_wr_en),
         .rd_en             (csr_rd_en),
-        .addr              (csr_addr),
+        .addr              (addr_i),
         .wdata             (csr_wdata),
         .rdata             (rdata_sts),
         .rdata_valid       (rvalid_sts),
@@ -208,7 +218,12 @@ module UCIe_adapter_csr_block
         .hw_adv_adp_cap_hi (hw_adv_adp_cap_hi),
         .hw_fin_adp_cap_lo (hw_fin_adp_cap_lo),
         .hw_fin_adp_cap_hi (hw_fin_adp_cap_hi),
-        .hw_cap_log_valid  (hw_cap_log_valid)
+        .hw_cap_log_valid  (hw_cap_log_valid),
+        .hw_adv_cxl_cap_lo (hw_adv_cxl_cap_lo),
+        .hw_adv_cxl_cap_hi (hw_adv_cxl_cap_hi),
+        .hw_fin_cxl_cap_lo (hw_fin_cxl_cap_lo),
+        .hw_fin_cxl_cap_hi (hw_fin_cxl_cap_hi),
+        .hw_cxl_cap_log_valid(hw_cxl_cap_log_valid)
     );
 
     // read data mux (only one submodule drives non-zero per address)

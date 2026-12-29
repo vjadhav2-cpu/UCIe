@@ -8,7 +8,7 @@ module UCIe_config_regs
 
     input  logic        wr_en,
     input  logic        rd_en,
-    input  logic [11:0] addr,
+    input  logic [CSR_ADDR_W-1:0] addr,   // {dvsec_sel, byte offset}
     input  logic [31:0] wdata,
     output logic [31:0] rdata,
     output logic        rdata_valid,
@@ -85,7 +85,9 @@ module UCIe_config_regs
         if (!rst_n) begin
             raw_mode_en_q      <= 1'b0;
             multi_stack_en_q   <= strap_multi_stack_cap;
-            target_width_q     <= {1'b0, strap_max_link_width};
+            // Default = Max Link Width, converted from the capability
+            // encoding (0h = x16) to the control encoding (2h = x16).
+            target_width_q     <= {1'b0, strap_max_link_width} + CTRL_WIDTH_FROM_CAP_OFFSET;
             target_speed_q     <= strap_max_link_speed;
             start_training_q   <= 1'b0;
             retrain_q          <= 1'b0;

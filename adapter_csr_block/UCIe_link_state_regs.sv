@@ -8,7 +8,7 @@ module UCIe_link_state_regs
 
     input  logic        wr_en,
     input  logic        rd_en,
-    input  logic [11:0] addr,
+    input  logic [CSR_ADDR_W-1:0] addr,   // {dvsec_sel, byte offset}
     input  logic [31:0] wdata,
     output logic [31:0] rdata,
     output logic        rdata_valid,
@@ -59,35 +59,37 @@ module UCIe_link_state_regs
             uncorr_f_err_q        <= 1'b0;
         end
         else begin
-            if (hw_link_status_changed) link_status_changed_q <= 1'b1;
-            if (hw_auto_bw_changed)     auto_bw_changed_q     <= 1'b1;
-            if (hw_correctable_err)     corr_err_detected_q   <= 1'b1;
-            if (hw_uncorr_nonfatal_err) uncorr_nf_err_q       <= 1'b1;
-            if (hw_uncorr_fatal_err)    uncorr_f_err_q        <= 1'b1;
-
-            if (wr_en && addr == REG_LINK_STATUS) begin
-                if (wdata[17]) link_status_changed_q <= 1'b0;
-                if (wdata[18]) auto_bw_changed_q     <= 1'b0;
-                if (wdata[19]) corr_err_detected_q   <= 1'b0;
-                if (wdata[20]) uncorr_nf_err_q       <= 1'b0;
-                if (wdata[21]) uncorr_f_err_q        <= 1'b0;
-            end
+            // RW1C: a write of 1 clears the bit, but an event in the same
+            // cycle sets it again, so no event is lost to a clear.
+            logic clr_ok;
+            clr_ok = wr_en && addr == REG_LINK_STATUS;
+            link_status_changed_q <= (link_status_changed_q & ~(clr_ok & wdata[17])) | hw_link_status_changed;
+            auto_bw_changed_q     <= (auto_bw_changed_q     & ~(clr_ok & wdata[18])) | hw_auto_bw_changed;
+            corr_err_detected_q   <= (corr_err_detected_q   & ~(clr_ok & wdata[19])) | hw_correctable_err;
+            uncorr_nf_err_q       <= (uncorr_nf_err_q       & ~(clr_ok & wdata[20])) | hw_uncorr_nonfatal_err;
+            uncorr_f_err_q        <= (uncorr_f_err_q        & ~(clr_ok & wdata[21])) | hw_uncorr_fatal_err;
         end
     end
 
+    // The interrupt-number fields ([15:11] of each half) are RO in the
+    // specification: hardware assigns the vector. This block has a single
+    // vector per register, so they read as 0.
+    assign link_evt_irq_num = 5'b0;
+    assign err_irq_num      = 5'b0;
+
+    // Link Event Notification Control: bits [15:0] of the DWORD at 0x18
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             link_status_chg_irq_en <= 1'b0;
             auto_bw_chg_irq_en    <= 1'b0;
-            link_evt_irq_num      <= 5'b0;
         end
-        else if (wr_en && addr == REG_LINK_EVT_CTRL) begin
+        else if (wr_en && addr == REG_LINK_NOTIF) begin
             link_status_chg_irq_en <= wdata[0];
             auto_bw_chg_irq_en    <= wdata[1];
-            link_evt_irq_num      <= wdata[15:11];
         end
     end
 
+    // Error Notification Control (offset 0x1A): bits [31:16] of the DWORD at 0x18
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             corr_err_proto_en   <= 1'b0;
@@ -96,16 +98,14 @@ module UCIe_link_state_regs
             uncorr_nf_irq_en   <= 1'b0;
             uncorr_f_proto_en  <= 1'b0;
             uncorr_f_irq_en    <= 1'b0;
-            err_irq_num        <= 5'b0;
         end
-        else if (wr_en && addr == REG_ERR_NOTIF_CTRL) begin
-            corr_err_proto_en   <= wdata[0];
-            corr_err_irq_en    <= wdata[1];
-            uncorr_nf_proto_en <= wdata[2];
-            uncorr_nf_irq_en   <= wdata[3];
-            uncorr_f_proto_en  <= wdata[4];
-            uncorr_f_irq_en    <= wdata[5];
-            err_irq_num        <= wdata[15:11];
+        else if (wr_en && addr == REG_LINK_NOTIF) begin
+            corr_err_proto_en   <= wdata[16];
+            corr_err_irq_en    <= wdata[17];
+            uncorr_nf_proto_en <= wdata[18];
+            uncorr_nf_irq_en   <= wdata[19];
+            uncorr_f_proto_en  <= wdata[20];
+            uncorr_f_irq_en    <= wdata[21];
         end
     end
 
@@ -140,23 +140,19 @@ module UCIe_link_state_regs
                                   hw_multi_stack_enabled,
                                   hw_raw_mode_enabled};
 
-                    REG_LINK_EVT_CTRL:
-                        rdata <= {16'b0,
-                                  link_evt_irq_num,
-                                  9'b0,
-                                  auto_bw_chg_irq_en,
-                                  link_status_chg_irq_en};
-
-                    REG_ERR_NOTIF_CTRL:
-                        rdata <= {16'b0,
-                                  err_irq_num,
-                                  5'b0,
-                                  uncorr_f_irq_en,
-                                  uncorr_f_proto_en,
-                                  uncorr_nf_irq_en,
-                                  uncorr_nf_proto_en,
-                                  corr_err_irq_en,
-                                  corr_err_proto_en};
+                    REG_LINK_NOTIF:
+                        rdata <= {err_irq_num,              // [31:27]
+                                  5'b0,                     // [26:22]
+                                  uncorr_f_irq_en,          // [21]
+                                  uncorr_f_proto_en,        // [20]
+                                  uncorr_nf_irq_en,         // [19]
+                                  uncorr_nf_proto_en,       // [18]
+                                  corr_err_irq_en,          // [17]
+                                  corr_err_proto_en,        // [16]
+                                  link_evt_irq_num,         // [15:11]
+                                  9'b0,                     // [10:2]
+                                  auto_bw_chg_irq_en,       // [1]
+                                  link_status_chg_irq_en};  // [0]
 
                     default:
                         rdata <= 32'b0;
