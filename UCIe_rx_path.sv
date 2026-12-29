@@ -49,6 +49,38 @@ module UCIe_rx_path #(
 
     logic                      drop_flit;
 
+    // Pipeline alignment. The parser registers a flit's fields (stage 1), the
+    // CRC check takes one more cycle (stage 2) and error detect another
+    // (stage 3). The parser's outputs already hold later flits by then, so the
+    // fields each later stage needs travel along with the flit.
+    logic [FLIT_WIDTH-1:0]     s2_payload, s3_payload;
+    logic [SEQ_WIDTH-1:0]      s2_seq_num, s3_seq_num;
+    logic                      s2_format_err;
+    logic                      s2_boundary_err;
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            s2_payload      <= '0;
+            s2_seq_num      <= '0;
+            s2_format_err   <= 1'b0;
+            s2_boundary_err <= 1'b0;
+            s3_payload      <= '0;
+            s3_seq_num      <= '0;
+        end
+        else begin
+            if (parsed_valid) begin
+                s2_payload      <= payload;
+                s2_seq_num      <= seq_num;
+                s2_format_err   <= format_err;
+                s2_boundary_err <= boundary_err;
+            end
+            if (crc_valid) begin
+                s3_payload <= s2_payload;
+                s3_seq_num <= s2_seq_num;
+            end
+        end
+    end
+
     UCIe_rx_flitparser #(
         .FLIT_WIDTH(FLIT_WIDTH),
         .TYPE_WIDTH(TYPE_WIDTH),
@@ -89,8 +121,8 @@ module UCIe_rx_path #(
         .rst_n         (rst_n),
         .valid_i       (crc_valid),
         .crc_err_i     (crc_err),
-        .format_err_i  (format_err),
-        .boundary_err_i(boundary_err),
+        .format_err_i  (s2_format_err),
+        .boundary_err_i(s2_boundary_err),
         .valid_o       (err_valid),
         .rx_error_o    (rx_error_o),
         .error_code_o  (error_code)
@@ -103,7 +135,7 @@ module UCIe_rx_path #(
         .rst_n       (rst_n),
         .valid_i     (err_valid),
         .rx_error_i  (rx_error_o),
-        .seq_num_i   (seq_num),
+        .seq_num_i   (s3_seq_num),
         .retry_req_o (retry_req_o),
         .retry_seq_o (retry_seq_o),
         .drop_o      (drop_flit)
@@ -117,8 +149,8 @@ module UCIe_rx_path #(
         .clk         (clk),
         .rst_n       (rst_n),
         .push_valid_i(err_valid && !rx_error_o && !drop_flit),
-        .push_flit_i (payload),
-        .push_seq_i  (seq_num),
+        .push_flit_i (s3_payload),
+        .push_seq_i  (s3_seq_num),
         .push_ready_o(reorder_push_ready),
         .pop_valid_o (reorder_pop_valid),
         .pop_flit_o  (reorder_pop_flit),

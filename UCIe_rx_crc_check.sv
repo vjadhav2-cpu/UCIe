@@ -15,12 +15,17 @@ module UCIe_rx_crc_check #(
     output logic                    crc_err_o
 );
 
+    // ucie_crc_gen takes a 1024-bit (128-byte) message. The CRC covers every
+    // flit bit above the CRC field, zero-extended to 1024 bits.
+    localparam int CRC_IN_WIDTH = 1024;
+    localparam int MSG_WIDTH    = FLIT_WIDTH - CRC_WIDTH;
+
     logic [CRC_WIDTH-1:0] crc_calc;
 
     // reusing the existing CRC generator
     ucie_crc_gen u_crc_gen (
-        .data_i (flit_i[FLIT_WIDTH-1:CRC_WIDTH]),
-        .crc_o  (crc_calc)
+        .data_in ({{(CRC_IN_WIDTH-MSG_WIDTH){1'b0}}, flit_i[FLIT_WIDTH-1:CRC_WIDTH]}),
+        .crc_out (crc_calc)
     );
 
     always_ff @(posedge clk or negedge rst_n) begin
