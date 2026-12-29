@@ -392,7 +392,9 @@ The CRC wrapper protects flit bits `[255:16]` (240 bits). They feed `ucie_crc_ge
 
 Each registered RX stage adds delay, so `UCIe_rx_path.sv` carries each flit's payload, sequence number and parser error flags through stage registers alongside the CRC and error results. Back-to-back flits therefore stay aligned. [rx_path_tb](../rx_path_tb/) checks this with a scoreboard: good flits must arrive unchanged and in order, and each CRC, format or boundary error must produce one retry request carrying that flit's sequence number.
 
-Open limitations: the FIFO's `push_ready_o` does not propagate back to the always-ready parser. The retry handler ignores a new error during the two cycles after a retry request, so the testbench keeps error flits at least three cycles apart.
+The retry handler has no busy states: every bad flit produces its own retry request one cycle later, even when errors arrive on consecutive cycles.
+
+The path also handles backpressure. `rx_flit_o` is the head of the FIFO, and it stays stable until the receiver takes it with `rx_ready_i`. The flit pipeline itself cannot stall, so the path counts the flits it has accepted but not yet delivered or dropped, and lowers `flit_ready_o` once that count reaches the FIFO depth. The FIFO therefore always has room for every flit already in the pipeline, and no flit is lost. The testbench checks this with a long output stall and with random backpressure.
 
 ### Switch integration issues
 
