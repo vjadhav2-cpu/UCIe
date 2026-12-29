@@ -356,7 +356,6 @@ Read the smaller building blocks before tracing the top-level wiring. Filenames 
 | [UCIe_arbiter_rr.v](../UCIe_arbiter_rr.v) | `ucie_arbiter_rr` | One-hot grants and rotating priority. |
 | [UCIe_crossbar.v](../UCIe_crossbar.v) | `ucie_crossbar` | Data selection, registered outputs, and consumption signals. |
 | [UCIe_switch_top.sv](../UCIe_switch_top.sv) | `ucie_switch_top` and local helper modules | How the switch blocks connect. Includes its parser, formatter, link monitor, and CSR logic. |
-| [UCIe_switch_top.v](../UCIe_switch_top.v) | Alternative `ucie_switch_top` and helper stubs | A separate structural version with a different configuration interface. |
 | [ucie_crc_gen.sv](../ucie_crc_gen.sv) | `ucie_crc_gen` | A combinational CRC network. |
 | [tb_top.cpp](../tb_top.cpp) | Verilator testbench | Exercises the CRC generator only. |
 | [UCIe_rx_flitparser.sv](../UCIe_rx_flitparser.sv) | `UCIe_rx_flitparser` | RX field extraction and placeholder checks. |
@@ -406,14 +405,10 @@ Start with the existing CRC test. It is small and independent of the incomplete 
 From the repository root:
 
 ```bash
-mkdir -p waves
-verilator --cc --exe --build --trace \
-  --top-module ucie_crc_gen \
-  ucie_crc_gen.sv tb_top.cpp
-./obj_dir/Vucie_crc_gen
+make -C crc_tb test
 ```
 
-The testbench writes `waves/dump.vcd`, which can be opened in a waveform viewer such as GTKWave. Its current expected summary is:
+[crc_tb/Makefile](../crc_tb/Makefile) builds `ucie_crc_gen.sv` with `tb_top.cpp` and runs it. The testbench writes `crc_tb/waves/dump.vcd`, which can be opened in a waveform viewer such as GTKWave. Its current expected summary is:
 
 ```text
 Results: 13 passed, 0 failed
@@ -421,7 +416,7 @@ Results: 13 passed, 0 failed
 
 These checks cover zero input, selected bit patterns, a padded input, bit-flip sensitivity, and combinational updates. They are smoke checks; most do not compare against independently computed reference values. Passing them does not establish complete CRC conformance or validate the RX chain.
 
-To check syntax and elaboration of the `.sv` switch variant without running traffic:
+To check syntax and elaboration of the switch without running traffic:
 
 ```bash
 verilator --lint-only --timing \

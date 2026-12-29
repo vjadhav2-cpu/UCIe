@@ -19,6 +19,11 @@
 #include <cstring>
 #include <cstdint>
 
+// Verilator 5 still calls sc_time_stamp() when a testbench uses the legacy
+// global API (no VerilatedContext), so the link fails without it. This
+// design is purely combinational, so simulation time is not needed.
+double sc_time_stamp() { return 0; }
+
 // Helper: compute CRC using the DUT and return crc_out
 static uint16_t run_crc(Vucie_crc_gen* dut,
                          VerilatedVcdC* tfp,
