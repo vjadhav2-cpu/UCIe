@@ -145,6 +145,7 @@ UCIe/
 │   └── ucie-from-zero/          # Illustrated introduction and its builder
 ├── UCIe_*.v / UCIe_*.sv         # Original switch and receive-path sources
 ├── ucie_crc_gen.sv              # Original CRC generator
+├── crc_tb/                      # Makefile for the CRC C++ testbench
 └── tb_top.cpp                   # Original CRC C++ testbench
 ```
 
