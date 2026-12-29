@@ -183,13 +183,13 @@ If inputs 0 and 1 both want output 2, only one can use that output in a transfer
 
 The **request matrix** expresses demand as `req_matrix[egress][ingress]`. The corresponding grant matrix tells the crossbar which input to select for each output.
 
-An **N by N crossbar** can connect any of N inputs to any of N outputs. Different outputs can select different inputs concurrently. Each output still selects only one input at a time in the intended configuration. The current crossbar registers its output and reports `ingress_consumed` to remove forwarded heads from ingress FIFOs.
+An **N by N crossbar** can connect any of N inputs to any of N outputs. Different outputs can select different inputs concurrently. Each output still selects only one input at a time in the intended configuration. The arbiter's grant is combinational, so a request is granted and served in the same cycle. The crossbar registers the selected flit and, in that same cycle, raises `ingress_consumed` to pop the head from its ingress FIFO, so each head is forwarded exactly once.
 
 ### Egress buffering and output
 
 **Egress** means outgoing. The egress FIFO stores selected flits until the downstream block can accept them. The formatter presents the head on `flit_out_data` and coordinates output acceptance.
 
-Correct buffering must keep data stable during a stall and remove each flit exactly once. The current formatter and registered crossbar/FIFO handoffs need verification under stalls and consecutive traffic; the presence of those blocks alone does not prove lossless operation.
+Correct buffering must keep data stable during a stall and remove each flit exactly once. The crossbar forwards to an egress port only if its FIFO has room for the new flit and for any flit still in the crossbar register. The formatter takes a new flit only while it holds none, so a held flit is never overwritten. [switch_tb](../switch_tb/) checks these rules with a scoreboard (`make -C switch_tb test`).
 
 ## Flow control and handshakes
 
@@ -219,7 +219,7 @@ transfer = valid AND ready
 
 The receiver applies **backpressure** by lowering ready. In a correctly connected pipeline, that pressure propagates upstream as buffers fill.
 
-In this switch, `ucie_sync_fifo` internally accepts a push only when not full. However, the switch parser reports ready continuously and does not receive the FIFO's full state. Consequently, an upstream sender can see acceptance while the full FIFO rejects the later push. This connection needs completion before ingress backpressure can be relied on.
+In this switch, `flit_in_ready` is high only while the ingress FIFO has room for the new flit and for the one still held in the parser register, and the parser takes a flit only on a completed handshake. Backpressure therefore reaches the sender before any flit can be lost.
 
 ### Credits
 
@@ -288,7 +288,7 @@ An asynchronous FIFO is a common solution for a stream: the writer and reader us
 
 The switch's `ucie_sync_fifo` is synchronous and uses one clock. It cannot serve as an asynchronous FIFO. The Gameplan marks the link-to-NoC asynchronous FIFO and write buffer as future work.
 
-The switch also exposes `clk` and `cfg_clk`. Configuration signals and status pass directly between their domains without a CDC bridge. For initial simulation, drive these inputs from the same clock. Independent clocks need a defined crossing mechanism and reset strategy.
+The switch also exposes `clk` and `cfg_clk`. Only `PORT_ENABLE` is synchronised into `clk` (a two-flop synchroniser per bit). Routing-table writes and status reads still pass directly between the domains, so drive both inputs from the same clock. Independent clocks need a defined crossing mechanism and reset strategy.
 
 `rst_n` denotes an active-low reset: a value of zero asserts reset. The switch's `cfg_rst_n` separately resets its configuration logic. Reset deassertion must be handled appropriately in every clock domain when integrating the design.
 
@@ -304,7 +304,7 @@ The switch CSR block and adapter CSR block are separate register spaces with dif
 
 | Offset | Register | Purpose |
 | --- | --- | --- |
-| `0x000` | `PORT_ENABLE` | Stores a software enable mask; currently not connected to link-monitor disable control. |
+| `0x000` | `PORT_ENABLE` | Software enable mask, reset `0xF`. A cleared bit disables that port about three `clk` cycles later. |
 | `0x004` | `PORT_STATUS` | Reads the disabled-port mask. A set bit means disabled. |
 | `0x008` | `ING_FIFO_FULL` | Reads ingress full flags. |
 | `0x00C` | `EGR_FIFO_FULL` | Reads egress full flags. |
@@ -375,9 +375,9 @@ The README and Gameplan describe the target system. The status below describes t
 
 | Area | Present state |
 | --- | --- |
-| Switch FIFO, routes, arbiter, and crossbar | Behavioral RTL is present and connected in the `.sv` top. End-to-end correctness still needs simulation. |
-| Switch parser and formatter | Present with a custom header and simplified interface. Ingress backpressure and output stall behavior need work. |
-| Link monitor and switch software control | Monitor present; its `sw_port_dis` input is left unconnected. The stored `PORT_ENABLE` value does not drive it. |
+| Switch FIFO, routes, arbiter, and crossbar | Connected in the `.sv` top and checked end to end by `switch_tb` (routing, contention, fairness, backpressure, stalls). |
+| Switch parser and formatter | Present with a custom header and simplified interface. Ingress backpressure and output stalls are lossless. |
+| Link monitor and switch software control | A port is enabled after 4 clocks of `link_up` and disabled on the first clock it is low, or while its `PORT_ENABLE` bit is clear. |
 | CRC generator | Standalone combinational implementation with an existing C++ smoke test. |
 | RX chain | Skeleton present; build errors and pipeline integration issues remain. |
 | Adapter CSRs | Register package, wrapper, configuration, link state, error, and status modules present as a separate block. |
@@ -393,9 +393,7 @@ Each registered RX stage adds delay. Its data, sequence number, error flags, and
 
 ### Switch integration issues
 
-Ingress readiness does not reflect FIFO space. Registered arbiter grants, crossbar outputs, and ingress-pop feedback also need to remain aligned with the correct FIFO head. Egress logic needs to account for capacity while transfers are in flight, and the formatter must preserve its held word during a stall. Verify these cases with a scoreboard before relying on sustained throughput or lossless forwarding.
-
-The link monitor initializes a four-bit counter to `4'hF`; its code does not implement the four-cycle delay claimed in a comment. Its unconnected software-disable input must also be resolved before using the port-disable behavior.
+The CSR decodes only address bits `[4:2]`, so its eight registers repeat every `0x20` bytes. A flit whose head is waiting for a disabled egress port blocks the flits behind it in the same ingress FIFO (head-of-line blocking) until the port is enabled again. The formatter adds one idle cycle after each stall.
 
 For configuration, resolve the missing port-control connection, the read-response timing, and the clock crossings described above before treating the CSRs as a complete software interface.
 
@@ -437,7 +435,7 @@ Lint checks source structure and can report suspicious code. A clean result does
 1. **FIFO:** Push distinct values, stop when full, then pop them and check order. Exercise simultaneous push/pop and pointer wrap.
 2. **Routing:** Program destination `0x2A` to mask `0100` and check lookup and readback. Check the reset route to port 0.
 3. **Arbitration:** Keep multiple requests active and drive `grant_done` only for completed work. Check that grants are one-hot and waiting requesters receive service.
-4. **Switch:** Use uniquely numbered flits and a scoreboard that compares accepted inputs with expected outputs. Exercise competing inputs, concurrent independent outputs, long output stalls, and FIFO-full conditions. Check for loss, duplication, misrouting, and unstable stalled data.
+4. **Switch:** [switch_tb](../switch_tb/) does this: uniquely numbered flits, a scoreboard per input/output pair, competing inputs, random and long output stalls, FIFO-full conditions, unknown flit types, port disable, and debounce timing. Extend it when you change the switch.
 5. **RX:** After resolving build and format issues, send consecutive flits with different sequence numbers and injected errors. Check that each result and retry request refers to the correct input.
 
 For any simulation, distinguish a signal being asserted from a transfer being accepted. Count accepted transfers at the documented interface boundary.

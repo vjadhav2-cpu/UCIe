@@ -104,8 +104,17 @@ module ucie_switch_top #(
     wire [N_PORTS-1:0]     egr_fifo_full;
     wire [N_PORTS-1:0]     egr_fifo_pop;  // from egress formatter handshake
 
+    // --- FIFO occupancy, for backpressure ---
+    localparam integer OCC_W = $clog2(FIFO_DEPTH) + 1;
+    wire [OCC_W-1:0]       ing_fifo_occ  [N_PORTS];
+    wire [OCC_W-1:0]       egr_fifo_occ  [N_PORTS];
+    wire [N_PORTS-1:0]     egr_stall;     // egress FIFO cannot take another flit
+    wire [N_PORTS-1:0]     egr_forwarded; // egress e forwards a flit this cycle
+
     // --- Port control from CSR ---
     wire [N_PORTS-1:0]     port_disabled;
+    wire [N_PORTS-1:0]     csr_port_enable;  // PORT_ENABLE, cfg_clk domain
+    reg  [N_PORTS-1:0]     sw_port_dis_s1, sw_port_dis_s2;
     wire                   rt_cfg_we;
     wire [ID_WIDTH-1:0]    rt_cfg_addr;
     wire [N_PORTS-1:0]     rt_cfg_wdata;
@@ -130,7 +139,8 @@ module ucie_switch_top #(
                 .clk          (clk),
                 .rst_n        (rst_n),
                 .raw_flit     (flit_in_data[p*FLIT_WIDTH +: FLIT_WIDTH]),
-                .raw_valid    (flit_in_valid[p] & ~port_disabled[p]),
+                // take a flit only on a completed valid/ready handshake
+                .raw_valid    (flit_in_valid[p] & flit_in_ready[p]),
                 .raw_ready    (parser_ready[p]),
                 .parsed_flit  (parsed_flit[p]),
                 .parsed_dest  (parsed_dest[p]),
@@ -138,7 +148,12 @@ module ucie_switch_top #(
                 .parse_err    (parsed_err[p])
             );
 
-            assign flit_in_ready[p] = parser_ready[p] & ~port_disabled[p];
+            // A flit accepted now is pushed into the ingress FIFO one cycle
+            // later (parser register). Accept only while the FIFO has room
+            // for it as well as for the flit already held in the parser.
+            assign flit_in_ready[p] = parser_ready[p] & ~port_disabled[p] &
+                                      ((ing_fifo_occ[p] + {{(OCC_W-1){1'b0}}, parsed_valid[p]})
+                                       < OCC_W'(FIFO_DEPTH));
 
             // -----------------------------------------------------------------
             // Ingress FIFO — flit data
@@ -151,13 +166,13 @@ module ucie_switch_top #(
                 .rst_n    (rst_n),
                 .push_v   (parsed_valid[p] & ~parsed_err[p]),
                 .push_data(parsed_flit[p]),
-                .push_r   (/* full flag checked implicitly via push_r */),
+                .push_r   (/* never full when pushed: flit_in_ready reserves room */),
                 .pop_r    (ing_fifo_pop[p]),
                 .pop_v    (/* combined below */),
                 .pop_data (ing_fifo_data[p]),
                 .full     (ing_fifo_full[p]),
                 .empty    (ing_fifo_empty[p]),
-                .occupancy(/* unused */)
+                .occupancy(ing_fifo_occ[p])
             );
 
             // -----------------------------------------------------------------
@@ -239,9 +254,16 @@ module ucie_switch_top #(
                 .req        (req_matrix[e]),
                 .grant      (arb_grant[e]),
                 .grant_valid(arb_grant_valid[e]),
-                // advance RR priority when egress FIFO accepts the flit
-                .grant_done (xbar_egr_valid[e] & ~egr_fifo_full[e])
+                // advance RR priority in the cycle the granted flit is forwarded
+                .grant_done (egr_forwarded[e])
             );
+
+            assign egr_forwarded[e] = (|(arb_grant[e] & ing_fifo_valid)) & ~egr_stall[e];
+
+            // The crossbar output register may already hold a flit for this
+            // egress FIFO, so forward only if there is room for both.
+            assign egr_stall[e] = (egr_fifo_occ[e] + {{(OCC_W-1){1'b0}}, xbar_egr_valid[e]})
+                                  >= OCC_W'(FIFO_DEPTH);
         end
     endgenerate
 
@@ -257,7 +279,7 @@ module ucie_switch_top #(
         .ing_flit        (ing_fifo_data),
         .ing_valid       (ing_fifo_valid),
         .grant           (arb_grant),
-        .egress_stall    (egr_fifo_full),
+        .egress_stall    (egr_stall),
         .egr_flit        (xbar_egr_flit),
         .egr_valid       (xbar_egr_valid),
         .ingress_consumed(xbar_consumed)
@@ -280,13 +302,13 @@ module ucie_switch_top #(
                 .rst_n    (rst_n),
                 .push_v   (xbar_egr_valid[p]),
                 .push_data(xbar_egr_flit[p]),
-                .push_r   (/* full flag already prevents push via egress_stall */),
+                .push_r   (/* never full when pushed: egr_stall reserves room */),
                 .pop_r    (egr_fifo_pop[p]),
                 .pop_v    (egr_fifo_valid[p]),
                 .pop_data (egr_fifo_data[p]),
                 .full     (egr_fifo_full[p]),
                 .empty    (/* unused */),
-                .occupancy(/* unused */)
+                .occupancy(egr_fifo_occ[p])
             );
 
             // -----------------------------------------------------------------
@@ -309,6 +331,21 @@ module ucie_switch_top #(
     endgenerate
 
     // =========================================================================
+    // Software port disable: PORT_ENABLE (cfg_clk) synchronised into clk.
+    // Each bit is a slow, independent level, so a two-flop synchroniser per
+    // bit is enough.
+    // =========================================================================
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            sw_port_dis_s1 <= {N_PORTS{1'b0}};
+            sw_port_dis_s2 <= {N_PORTS{1'b0}};
+        end else begin
+            sw_port_dis_s1 <= ~csr_port_enable;
+            sw_port_dis_s2 <= sw_port_dis_s1;
+        end
+    end
+
+    // =========================================================================
     // Link-state monitor: disable ports with physical link down
     // =========================================================================
     ucie_link_monitor #(
@@ -317,7 +354,7 @@ module ucie_switch_top #(
         .clk          (clk),
         .rst_n        (rst_n),
         .link_up      (link_up),
-        .sw_port_dis  (/* driven by CSR below */),
+        .sw_port_dis  (sw_port_dis_s2),
         .port_disabled(port_disabled)
     );
 
@@ -345,7 +382,8 @@ module ucie_switch_top #(
         .rt_addr      (rt_cfg_addr),
         .rt_wdata     (rt_cfg_wdata),
         .rt_rdata     (rt_cfg_rdata),
-        // Status
+        // Port control and status
+        .port_enable  (csr_port_enable),
         .port_disabled(port_disabled),
         .ing_fifo_full(ing_fifo_full),
         .egr_fifo_full(egr_fifo_full)
@@ -439,7 +477,10 @@ module ucie_egress_formatter #(
     reg [FLIT_WIDTH-1:0] hold_flit;
     reg                  hold_valid;
 
-    assign in_r    = ~hold_valid | out_r; // accept when no hold, or downstream consumes
+    // Take a new flit from the egress FIFO only while nothing is held. When a
+    // held flit is being sent, the FIFO head stays where it is for the next
+    // cycle; popping it here would lose it.
+    assign in_r    = ~hold_valid;
     assign out_v   = hold_valid | in_v;
     assign out_data = hold_valid ? hold_flit : in_flit;
 
@@ -448,12 +489,13 @@ module ucie_egress_formatter #(
             hold_flit  <= {FLIT_WIDTH{1'b0}};
             hold_valid <= 1'b0;
         end else begin
-            if (in_v & ~out_r) begin
-                // Downstream not ready — capture into hold buffer
+            if (hold_valid) begin
+                if (out_r)
+                    hold_valid <= 1'b0;   // held flit delivered
+            end else if (in_v & ~out_r) begin
+                // Downstream not ready: keep the popped flit until it is
                 hold_flit  <= in_flit;
                 hold_valid <= 1'b1;
-            end else if (out_r) begin
-                hold_valid <= 1'b0;
             end
         end
     end
@@ -466,7 +508,8 @@ endmodule
 // port_disabled per port.
 // =============================================================================
 module ucie_link_monitor #(
-    parameter integer N_PORTS = 4
+    parameter integer N_PORTS         = 4,
+    parameter integer DEBOUNCE_CYCLES = 4   // link_up must be high this many clocks
 )(
     input  wire              clk,
     input  wire              rst_n,
@@ -474,23 +517,29 @@ module ucie_link_monitor #(
     input  wire [N_PORTS-1:0] sw_port_dis,   // SW override disable
     output reg  [N_PORTS-1:0] port_disabled
 );
-    // 4-cycle debounce counter per port
-    reg [3:0] debounce [N_PORTS];
+    // A port is enabled after link_up has been sampled high on
+    // DEBOUNCE_CYCLES consecutive clock edges, and disabled on the first edge
+    // that samples it low (or while software disables it).
+    localparam integer CNT_W     = (DEBOUNCE_CYCLES > 1) ? $clog2(DEBOUNCE_CYCLES) : 1;
+    localparam [CNT_W-1:0] CNT_START = CNT_W'(DEBOUNCE_CYCLES - 1);
+
+    reg [CNT_W-1:0] debounce [N_PORTS];
     integer d;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             port_disabled <= {N_PORTS{1'b1}}; // all disabled until link up
             for (d = 0; d < N_PORTS; d = d + 1)
-                debounce[d] <= 4'hF;
+                debounce[d] <= CNT_START;
         end else begin
             for (d = 0; d < N_PORTS; d = d + 1) begin
                 if (!link_up[d])
-                    debounce[d] <= 4'hF;       // reset debounce on loss
-                else if (debounce[d] != 4'h0)
+                    debounce[d] <= CNT_START;  // restart debounce on loss
+                else if (debounce[d] != {CNT_W{1'b0}})
                     debounce[d] <= debounce[d] - 1'b1;
 
-                port_disabled[d] <= (debounce[d] != 4'h0) | sw_port_dis[d];
+                port_disabled[d] <= ~link_up[d] | (debounce[d] != {CNT_W{1'b0}})
+                                    | sw_port_dis[d];
             end
         end
     end
@@ -532,6 +581,8 @@ module ucie_switch_csr #(
     output reg  [ID_WIDTH-1:0]    rt_addr,
     output reg  [N_PORTS-1:0]     rt_wdata,
     input  wire [N_PORTS-1:0]     rt_rdata,
+    // Port control: PORT_ENABLE register value (1 = enabled)
+    output wire [N_PORTS-1:0]     port_enable,
     // Status inputs
     input  wire [N_PORTS-1:0]     port_disabled,
     input  wire [N_PORTS-1:0]     ing_fifo_full,
@@ -582,6 +633,8 @@ module ucie_switch_csr #(
             end
         end
     end
+
+    assign port_enable = port_enable_r;
 
     // Drive routing table outputs
     always @(*) begin
