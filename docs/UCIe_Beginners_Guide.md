@@ -360,11 +360,12 @@ Read the smaller building blocks before tracing the top-level wiring. Filenames 
 | [ucie_crc_gen.sv](../ucie_crc_gen.sv) | `ucie_crc_gen` | A combinational CRC network. |
 | [tb_top.cpp](../tb_top.cpp) | Verilator testbench | Exercises the CRC generator only. |
 | [UCIe_rx_flitparser.sv](../UCIe_rx_flitparser.sv) | `UCIe_rx_flitparser` | RX field extraction and placeholder checks. |
-| [UCIe_rx_crc_check.sv](../UCIe_rx_crc_check.sv) | `UCIe_rx_crc_check` | Intended CRC comparison wrapper; its generator connection needs repair. |
+| [UCIe_rx_crc_check.sv](../UCIe_rx_crc_check.sv) | `UCIe_rx_crc_check` | CRC comparison over flit bits `[255:16]`, zero-extended to the generator's 1024-bit input. |
 | [UCIe_rx_error_detect.sv](../UCIe_rx_error_detect.sv) | `UCIe_rx_error_detect` | Error aggregation and error-code bits. |
 | [UCIe_retry_handler.sv](../UCIe_retry_handler.sv) | `UCIe_retry_handler` | A small retry-request state machine. |
-| [UCIe_reorder_fifo.sv](../UCIe_reorder_fifo.sv) | `UCIe_reorder_fifo` | FIFO storage of data and sequence tags; contains an extra `endmodule`. |
+| [UCIe_reorder_fifo.sv](../UCIe_reorder_fifo.sv) | `UCIe_reorder_fifo` | FIFO storage of data and sequence tags. |
 | [UCIe_rx_path.sv](../UCIe_rx_path.sv) | `UCIe_rx_path` | The standalone RX skeleton and its integration points. |
+| [rx_path_tb](../rx_path_tb/) | `tb_rx_path` | Self-checking RX testbench: `make -C rx_path_tb test`. |
 | [adapter_csr_block](../adapter_csr_block/) | Package, wrapper, and four register groups | Adapter configuration, link state, error, and capability registers. |
 
 Both switch top files declare `ucie_switch_top` and overlapping helper names. Select one version in a build; do not compile every `.v` and `.sv` file together. Some `.v` files also use SystemVerilog constructs, so use a tool configuration that supports them.
@@ -379,7 +380,7 @@ The README and Gameplan describe the target system. The status below describes t
 | Switch parser and formatter | Present with a custom header and simplified interface. Ingress backpressure and output stall behavior need work. |
 | Link monitor and switch software control | Monitor present; its `sw_port_dis` input is left unconnected. The stored `PORT_ENABLE` value does not drive it. |
 | CRC generator | Standalone combinational implementation with an existing C++ smoke test. |
-| RX chain | Skeleton present; build errors and pipeline integration issues remain. |
+| RX chain | Skeleton builds and passes its standalone testbench; backpressure and complete retry remain. |
 | Adapter CSRs | Register package, wrapper, configuration, link state, error, and status modules present as a separate block. |
 | TX packetizer, TX credit manager, full RDI controller, and sideband encoder/decoder | Planned in the reference architecture; standalone RTL is absent from this repository. |
 | PHY, TileLink bridge, DMA, NoC, memory controllers, and coherence integration | System context or future integration work; implementations are absent here. |
@@ -387,9 +388,11 @@ The README and Gameplan describe the target system. The status below describes t
 
 ### RX integration issues
 
-`UCIe_reorder_fifo.sv` ends with an extra `endmodule`, which prevents RX compilation. Beyond that syntax issue, the CRC wrapper instantiates ports named `data_i` and `crc_o`, while the generator declares `data_in` and `crc_out`. The wrapper's default protected-data slice is 240 bits, while the generator input is 1024 bits. Connecting them correctly also requires an explicit choice of protected bytes, bit order, and padding.
+The CRC wrapper protects flit bits `[255:16]` (240 bits). They feed `ucie_crc_gen` bits `[239:0]`, so flit bit 16 is generator bit 0, and the upper 784 generator bits are zero. This is a project bring-up choice, not a UCIe flit format.
 
-Each registered RX stage adds delay. Its data, sequence number, error flags, and valid signal must continue to describe the same flit. The current wrapper forwards parser data and metadata directly to later stages without matching all intervening valid/error delays. Consecutive flits therefore need an alignment review. The FIFO's `push_ready_o` also does not propagate back to the always-ready parser.
+Each registered RX stage adds delay, so `UCIe_rx_path.sv` carries each flit's payload, sequence number and parser error flags through stage registers alongside the CRC and error results. Back-to-back flits therefore stay aligned. [rx_path_tb](../rx_path_tb/) checks this with a scoreboard: good flits must arrive unchanged and in order, and each CRC, format or boundary error must produce one retry request carrying that flit's sequence number.
+
+Open limitations: the FIFO's `push_ready_o` does not propagate back to the always-ready parser. The retry handler ignores a new error during the two cycles after a retry request, so the testbench keeps error flits at least three cycles apart.
 
 ### Switch integration issues
 

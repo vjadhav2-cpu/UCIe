@@ -27,6 +27,8 @@ module UCIe_reorder_fifo #(
 );
 
     localparam int PTR_W = (DEPTH <= 2) ? 1 : $clog2(DEPTH);
+    localparam logic [PTR_W:0]   COUNT_FULL = (PTR_W+1)'(DEPTH);
+    localparam logic [PTR_W-1:0] PTR_LAST   = PTR_W'(DEPTH-1);
 
     logic [FLIT_WIDTH-1:0] mem_flit [0:DEPTH-1];
     logic [SEQ_WIDTH-1:0]  mem_seq  [0:DEPTH-1];
@@ -36,7 +38,7 @@ module UCIe_reorder_fifo #(
 
     logic push_fire, pop_fire;
 
-    assign full_o       = (count_q == DEPTH);
+    assign full_o       = (count_q == COUNT_FULL);
     assign empty_o      = (count_q == 0);
     assign push_ready_o = ~full_o;
     assign pop_valid_o  = ~empty_o;
@@ -58,14 +60,14 @@ module UCIe_reorder_fifo #(
                 mem_flit[wr_ptr_q] <= push_flit_i;
                 mem_seq[wr_ptr_q]  <= push_seq_i;
 
-                if (wr_ptr_q == DEPTH-1)
+                if (wr_ptr_q == PTR_LAST)
                     wr_ptr_q <= '0;
                 else
                     wr_ptr_q <= wr_ptr_q + 1'b1;
             end
 
             if (pop_fire) begin
-                if (rd_ptr_q == DEPTH-1)
+                if (rd_ptr_q == PTR_LAST)
                     rd_ptr_q <= '0;
                 else
                     rd_ptr_q <= rd_ptr_q + 1'b1;
@@ -79,5 +81,4 @@ module UCIe_reorder_fifo #(
         end
     end
 
-endmodule
 endmodule
