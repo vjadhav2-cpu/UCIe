@@ -4,7 +4,8 @@
 //   - For each egress port: one-hot grant selects which ingress drives it
 //   - Registered output (one-cycle pipeline stage)
 //   - Backpressure: if egress FIFO is full, egress_stall[e] suppresses push
-//   - ingress_consumed[i] pulses when ingress i's flit is forwarded (FIFO pop)
+//   - ingress_consumed[i] is high in the cycle ingress i's flit is forwarded
+//     (FIFO pop, combinational)
 // =============================================================================
 `timescale 1ns/1ps
 
@@ -29,20 +30,29 @@ module ucie_crossbar #(
     output reg  [FLIT_WIDTH-1:0]       egr_flit    [N_PORTS],
     output reg  [N_PORTS-1:0]          egr_valid,
 
-    // Inform ingress FIFOs which slots were consumed this cycle
+    // Ingress FIFOs to pop this cycle (combinational): the head is popped in
+    // the same cycle it is captured into the egress register, so it cannot
+    // be forwarded twice.
     output reg  [N_PORTS-1:0]          ingress_consumed    // one-hot per ingress
 );
-    integer e, i;
+    integer e, i, ce, ci;
+
+    always @(*) begin
+        ingress_consumed = {N_PORTS{1'b0}};
+        for (ce = 0; ce < N_PORTS; ce = ce + 1)
+            if (!egress_stall[ce])
+                for (ci = 0; ci < N_PORTS; ci = ci + 1)
+                    if (grant[ce][ci] && ing_valid[ci])
+                        ingress_consumed[ci] = 1'b1;
+    end
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             egr_valid        <= {N_PORTS{1'b0}};
-            ingress_consumed <= {N_PORTS{1'b0}};
             for (e = 0; e < N_PORTS; e = e + 1)
                 egr_flit[e] <= {FLIT_WIDTH{1'b0}};
         end else begin
-            // Default: clear consumed and valid
-            ingress_consumed <= {N_PORTS{1'b0}};
+            // Default: clear valid
             egr_valid        <= {N_PORTS{1'b0}};
 
             for (e = 0; e < N_PORTS; e = e + 1) begin
@@ -53,7 +63,6 @@ module ucie_crossbar #(
                         if (grant[e][i] && ing_valid[i]) begin
                             egr_flit[e]          <= ing_flit[i];
                             egr_valid[e]         <= 1'b1;
-                            ingress_consumed[i]  <= 1'b1;
                         end
                     end
                 end

@@ -16,12 +16,15 @@ module ucie_arbiter_rr #(
     input  wire                   rst_n,
 
     input  wire [N_ENTRIES-1:0]   req,          // request vector (combinational)
-    output reg  [N_ENTRIES-1:0]   grant,        // one-hot grant
-    output reg                    grant_valid,  // at least one grant issued
+    output wire [N_ENTRIES-1:0]   grant,        // one-hot grant, same cycle as req
+    output wire                   grant_valid,  // at least one grant issued
 
-    // Pulse this when the granted transaction completes (advances round-robin)
+    // Pulse this in the cycle the granted request is served (advances round-robin)
     input  wire                   grant_done
 );
+    // The grant is combinational so that the requester can be served (and its
+    // request withdrawn) in the same cycle. A registered grant lags the
+    // request by one cycle and grants an already-served request again.
     // Priority pointer: one-hot, points to the entry AFTER last winner
     reg [N_ENTRIES-1:0] priority_oh;
 
@@ -44,15 +47,13 @@ module ucie_arbiter_rr #(
     assign grant_wrap   = req        & (~req        + 1'b1);
     assign grant_next   = (|masked_req) ? grant_masked : grant_wrap;
 
+    assign grant_valid = |req;
+    assign grant       = (|req) ? grant_next : {N_ENTRIES{1'b0}};
+
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            grant         <= {N_ENTRIES{1'b0}};
-            grant_valid   <= 1'b0;
             priority_oh   <= {{(N_ENTRIES-1){1'b0}}, 1'b1}; // start at entry 0
         end else begin
-            grant_valid <= |req;
-            grant       <= (|req) ? grant_next : {N_ENTRIES{1'b0}};
-
             // Advance priority past winner when transaction completes
             if (grant_done && grant_valid) begin
                 // Rotate priority one past the current winner
