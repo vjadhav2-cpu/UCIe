@@ -395,7 +395,7 @@ Each registered RX stage adds delay. Its data, sequence number, error flags, and
 
 The CSR decodes only address bits `[4:2]`, so its eight registers repeat every `0x20` bytes. A flit whose head is waiting for a disabled egress port blocks the flits behind it in the same ingress FIFO (head-of-line blocking) until the port is enabled again. The formatter adds one idle cycle after each stall.
 
-For configuration, resolve the missing port-control connection, the read-response timing, and the clock crossings described above before treating the CSRs as a complete software interface.
+For configuration, resolve the read-response timing and the routing-table clock crossing described above before treating the CSRs as a complete software interface.
 
 ## A first simulation
 
