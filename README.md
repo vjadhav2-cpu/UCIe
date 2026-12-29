@@ -15,7 +15,7 @@ The two link projects have independent source lists, Makefiles, and self-checkin
 | [Raw streaming link](ucie_raw_link/README.md) | Bidirectional 512-bit payload transport, TX/RX FIFOs, elastic channels, ready/valid flow control, and startup gating. | Opaque payloads with no headers, CRC, or retry; an ideal digital channel. |
 | [CXL flit link](ucie_cxl_flit_link/README.md) | UCIe 1.0 Standard 256-byte Format 4 with 68-byte Format 2 fallback, CRC generation/checking, capability exchange, activation, sideband packet transport, and sticky error handling. | Selected FDI/RDI behavior with CXL.mem fixtures and modeled PHYs; retry is disabled. |
 | Original switch and receive blocks | Routing table, round-robin arbitration, crossbar, FIFOs, parser, CRC, error, retry, and reorder source files. | Separate source blocks; the link regressions do not establish integrated switch operation. |
-| [Adapter CSR blocks](adapter_csr_block/) | Configuration, status, link-state, and error registers. | Separate register-block sources; these are not connected to the two link simulations. |
+| [Adapter CSR blocks](adapter_csr_block/) | Configuration, status, link-state, and error registers at the UCIe 1.0 offsets, with a testbench in [csr_tb](csr_tb/). | Separate register-block sources; these are not connected to the two link simulations. |
 | [Learning resources](#documentation-and-design-references) | Beginner guide, illustrated walkthroughs, diagrams, PDFs, and a module reference. | Includes both implemented behavior and broader architectural plans. |
 
 ## Quick start
@@ -140,7 +140,8 @@ UCIe/
 │   ├── BLOCK_DIAGRAM.md
 │   ├── Makefile
 │   └── TEST_RESULTS.md
-├── adapter_csr_block/            # Original adapter register blocks
+├── adapter_csr_block/            # Adapter register blocks (UCIe 1.0 register map)
+├── csr_tb/                      # Adapter register block testbench
 ├── docs/                        # Beginner guide, PDFs, and diagrams
 │   └── ucie-from-zero/          # Illustrated introduction and its builder
 ├── UCIe_*.v / UCIe_*.sv         # Original switch and receive-path sources

@@ -326,22 +326,42 @@ Use a common clock for the current configuration and datapath interfaces. Allow 
 
 ### Adapter registers
 
-[UCIe_csr_pkg.sv](../adapter_csr_block/UCIe_csr_pkg.sv) defines the adapter offsets. [UCIe_adapter_csr_block.sv](../adapter_csr_block/UCIe_adapter_csr_block.sv) connects the register groups using direct read/write enables, a 12-bit address, and 32-bit data; it does not expose the switch's APB ports.
+[UCIe_csr_pkg.sv](../adapter_csr_block/UCIe_csr_pkg.sv) defines the adapter offsets, which follow the UCIe 1.0 specification. [UCIe_adapter_csr_block.sv](../adapter_csr_block/UCIe_adapter_csr_block.sv) connects the register groups using direct read/write enables, a 12-bit address, and 32-bit data; it does not expose the switch's APB ports.
+
+The specification puts these registers in two separate places, so the block has two address spaces. The `csr_dvsec_sel` input picks one:
+
+- `csr_dvsec_sel = 0`: the **D2D Adapter registers**, the first 4KB of the D2D/PHY register block (specification section 7.5.3). In a real system software reaches them through memory-mapped I/O.
+- `csr_dvsec_sel = 1`: the **UCIe Link DVSEC** registers (section 7.5.1). In a real system they sit in PCIe configuration space.
+
+The same offset reaches a different register in each space. For example, `0x010` is Uncorrectable Error Status in the D2D space and Link Control in the DVSEC space.
+
+D2D Adapter registers (`csr_dvsec_sel = 0`):
 
 | Offsets | Group | Purpose |
 | --- | --- | --- |
-| `0x000`, `0x004` | Block header | Identifies the register block. |
+| `0x000` through `0x00C` | Block header | Vendor ID, register block type 0 (D2D/PHY), version 0, and block length `0x2000` at `0x008`. |
+| `0x010`, `0x014`, `0x018` | Uncorrectable error status, mask, and severity | Records uncorrectable errors and classifies them as fatal or non-fatal. |
+| `0x01C`, `0x020` | Correctable error status and mask | Records correctable errors. A masked correctable error does not set its status bit. |
+| `0x024` through `0x02C` | Header logs 1 and 2 | Records error context, including the first fatal error. |
+| `0x030` | Error and link testing control | Stores test and CRC-injection controls. |
+| `0x034` through `0x050` | Parity logs 0 to 3 | Records parity errors. Logs 2 and 3 are for four-module adapters, so they read as 0 here. |
+| `0x054` through `0x060` | Adapter capability logs | Stores the advertised and finalized adapter capabilities. |
+| `0x064` through `0x070` | CXL capability logs | Stores the advertised and finalized CXL capabilities. |
+
+UCIe Link DVSEC registers (`csr_dvsec_sel = 1`):
+
+| Offsets | Group | Purpose |
+| --- | --- | --- |
 | `0x00C` | Link capability | Reports capability inputs. |
 | `0x010` | Link control | Stores requested mode, width, speed, training, and related controls. |
-| `0x014` | Link status | Reports hardware state and records link events. |
-| `0x018`, `0x01C` | Notification control | Controls link-event and error notifications. |
-| `0x040` through `0x050` | Error status, masks, and severity | Records and classifies errors. |
-| `0x054` through `0x05C` | Header logs | Records error context. |
-| `0x060` | Error and link testing control | Stores test and CRC-injection controls. |
-| `0x064` through `0x070` | Parity logs | Records parity-related information. |
-| `0x074` through `0x080` | Capability logs | Stores advertised and final adapter capability information. |
+| `0x014` | Link status | Reports hardware state and records link events. Its error bits follow the D2D mask and severity registers. |
+| `0x018` | Notification control | Link event notification control in bits `[15:0]`; error notification control (specification offset `0x1A`) in bits `[31:16]`. |
 
-A **sticky** status bit stays set after an event so software can observe it later. **Write one to clear**, also called W1C or RW1C, means writing a one clears the corresponding stored bit; writing zero leaves it unchanged. Check the individual register implementation for simultaneous event and clear behavior.
+The PCIe DVSEC header registers (`0x000` through `0x008`) are not implemented.
+
+A **sticky** status bit stays set after an event so software can observe it later. **Write one to clear**, also called W1C or RW1C, means writing a one clears the corresponding stored bit; writing zero leaves it unchanged. If hardware reports an event in the same cycle that software clears the bit, the bit stays set, so no event is lost.
+
+[csr_tb/](../csr_tb/) is a self-checking testbench for this block. It checks every register's reset value at its specification offset, read/write and write-one-to-clear behavior, masks and severity, the capability logs, and that the two address spaces stay separate. Run it with `make -C csr_tb test`.
 
 The adapter register block provides `irq_link_event` and `irq_link_error` outputs. Connecting these to a system interrupt controller remains an integration task. Its configuration and hardware-status ports also need connections to the actual adapter and PHY logic. Register storage alone does not create those functions.
 
