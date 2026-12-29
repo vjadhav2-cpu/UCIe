@@ -21,6 +21,7 @@ module UCIe_rx_path #(
 
     output logic                      rx_valid_o,
     output logic [FLIT_WIDTH-1:0]     rx_flit_o,
+    input  logic                      rx_ready_i,   // downstream accepts rx_flit_o
     output logic                      rx_error_o,
 
     output logic                      retry_req_o,
@@ -48,6 +49,28 @@ module UCIe_rx_path #(
     logic [SEQ_WIDTH-1:0]      reorder_pop_seq;
 
     logic                      drop_flit;
+
+    // Backpressure. A flit accepted at the input ends in the FIFO unless it
+    // has an error, and the pipeline cannot stall, so the input may only
+    // accept a flit when the FIFO is sure to have room for it. "outstanding"
+    // counts flits accepted but not yet popped or dropped; the input is ready
+    // while it is below FIFO_DEPTH, so the FIFO can never overflow.
+    localparam int OUT_W = $clog2(FIFO_DEPTH + 1);
+    logic [OUT_W-1:0]          outstanding;
+    logic                      in_fire, out_fire, err_fire;
+    logic                      accept;
+
+    assign accept   = (outstanding < OUT_W'(FIFO_DEPTH));
+    assign in_fire  = flit_valid_i & accept;
+    assign out_fire = reorder_pop_valid & rx_ready_i;
+    assign err_fire = err_valid & rx_error_o;
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
+            outstanding <= '0;
+        else
+            outstanding <= outstanding + OUT_W'(in_fire) - OUT_W'(out_fire) - OUT_W'(err_fire);
+    end
 
     // Pipeline alignment. The parser registers a flit's fields (stage 1), the
     // CRC check takes one more cycle (stage 2) and error detect another
@@ -93,6 +116,7 @@ module UCIe_rx_path #(
         .flit_valid_i   (flit_valid_i),
         .flit_i         (flit_i),
         .flit_ready_o   (flit_ready_o),
+        .accept_i       (accept),
         .parsed_valid_o (parsed_valid),
         .flit_type_o    (flit_type),
         .seq_num_o      (seq_num),
@@ -155,21 +179,13 @@ module UCIe_rx_path #(
         .pop_valid_o (reorder_pop_valid),
         .pop_flit_o  (reorder_pop_flit),
         .pop_seq_o   (reorder_pop_seq),
-        .pop_ready_i (1'b1),
+        .pop_ready_i (rx_ready_i),
         .full_o      (),
         .empty_o     ()
     );
 
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            rx_valid_o <= 1'b0;
-            rx_flit_o  <= '0;
-        end
-        else begin
-            rx_valid_o <= reorder_pop_valid;
-            if (reorder_pop_valid)
-                rx_flit_o <= reorder_pop_flit;
-        end
-    end
+    // The output is the FIFO head: it stays stable until rx_ready_i takes it.
+    assign rx_valid_o = reorder_pop_valid;
+    assign rx_flit_o  = reorder_pop_flit;
 
 endmodule

@@ -13,6 +13,7 @@ module UCIe_rx_flitparser #(
     input  logic                        flit_valid_i,
     input  logic [FLIT_WIDTH-1:0]       flit_i,
     output logic                        flit_ready_o,
+    input  logic                        accept_i,      // downstream has room for this flit
 
     output logic                        parsed_valid_o,
     output logic [TYPE_WIDTH-1:0]       flit_type_o,
@@ -35,7 +36,11 @@ module UCIe_rx_flitparser #(
     localparam int HDR_MSB  = SEQ_LSB-1;
     localparam int HDR_LSB  = HDR_MSB-HDR_WIDTH+1;
 
-    assign flit_ready_o = 1'b1;// For now, parser is always ready
+    // A flit is taken only on a valid/ready handshake, so a sender that sees
+    // ready low keeps its flit and offers it again.
+    logic take;
+    assign flit_ready_o = accept_i;
+    assign take         = flit_valid_i & accept_i;
     
 
     always_ff @(posedge clk or negedge rst_n) begin
@@ -50,9 +55,9 @@ module UCIe_rx_flitparser #(
             boundary_err_o <= 1'b0;
         end
         else begin
-            parsed_valid_o <= flit_valid_i;
+            parsed_valid_o <= take;
 
-            if (flit_valid_i) begin
+            if (take) begin
                 flit_type_o <= flit_i[TYPE_MSB:TYPE_LSB];
                 seq_num_o   <= flit_i[SEQ_MSB:SEQ_LSB];
                 hdr_o       <= flit_i[HDR_MSB:HDR_LSB];

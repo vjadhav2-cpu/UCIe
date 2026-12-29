@@ -11,7 +11,10 @@
 //   - every good flit comes out on rx_flit_o, unchanged and in order;
 //   - a flit with a CRC, format (type 0) or boundary (type 2 with a zero
 //     header) error is dropped and produces one retry request with its
-//     sequence number.
+//     sequence number, even when errors arrive on consecutive cycles;
+//   - when the output is stalled (rx_ready_i low) the path lowers
+//     flit_ready_o instead of losing flits, and a stalled output flit stays
+//     stable until it is taken.
 module tb_rx_path;
     localparam int FLIT_WIDTH = 256;
     localparam int SEQ_WIDTH  = 16;
@@ -24,6 +27,7 @@ module tb_rx_path;
     logic [FLIT_WIDTH-1:0] flit_i = '0;
     logic                  flit_ready_o;
     logic                  rx_valid_o;
+    logic                  rx_ready_i = 1;
     logic [FLIT_WIDTH-1:0] rx_flit_o;
     logic                  rx_error_o;
     logic                  retry_req_o;
@@ -32,7 +36,8 @@ module tb_rx_path;
     UCIe_rx_path dut (
         .clk(clk), .rst_n(rst_n),
         .flit_valid_i(flit_valid_i), .flit_i(flit_i), .flit_ready_o(flit_ready_o),
-        .rx_valid_o(rx_valid_o), .rx_flit_o(rx_flit_o), .rx_error_o(rx_error_o),
+        .rx_valid_o(rx_valid_o), .rx_flit_o(rx_flit_o), .rx_ready_i(rx_ready_i),
+        .rx_error_o(rx_error_o),
         .retry_req_o(retry_req_o), .retry_seq_o(retry_seq_o)
     );
 
@@ -68,12 +73,24 @@ module tb_rx_path;
     // ----------------------------------------------------------- scoreboard
     logic [FLIT_WIDTH-1:0] exp_flits[$];
     logic [SEQ_WIDTH-1:0]  exp_retries[$];
-    int delivered = 0, retries = 0;
+    int delivered = 0, retries = 0, stall_cycles = 0, not_ready_cycles = 0;
+    logic                  held_valid = 0;
+    logic [FLIT_WIDTH-1:0] held_flit;
 
     always @(posedge clk) begin
         if (rst_n) begin
-            assert (flit_ready_o) else $fatal(1, "flit_ready_o dropped");
-            if (rx_valid_o) begin
+            // The FIFO must never be offered a flit it cannot take.
+            assert (!(dut.u_reorder_fifo.push_valid_i && !dut.u_reorder_fifo.push_ready_o))
+                else $fatal(1, "reorder FIFO overflow: a flit was pushed while full");
+            // A stalled output flit must stay put until it is taken.
+            if (held_valid)
+                assert (rx_valid_o && rx_flit_o === held_flit)
+                    else $fatal(1, "stalled output flit changed or vanished");
+            held_valid = rx_valid_o && !rx_ready_i;
+            held_flit  = rx_flit_o;
+            if (rx_valid_o && !rx_ready_i) stall_cycles++;
+            if (!flit_ready_o) not_ready_cycles++;
+            if (rx_valid_o && rx_ready_i) begin
                 assert (exp_flits.size() > 0)
                     else $fatal(1, "unexpected output flit seq=%0h", rx_flit_o[247:232]);
                 assert (rx_flit_o === exp_flits[0])
@@ -120,10 +137,20 @@ module tb_rx_path;
         @(negedge clk);
         flit_valid_i = 1;
         flit_i       = f;
+        // Hold the flit until the path is ready; it is taken at the next edge.
+        while (!flit_ready_o) @(negedge clk);
     endtask
+
+    // Random output backpressure: when enabled, rx_ready_i is low about a
+    // quarter of the time.
+    bit random_bp = 0;
+    always @(negedge clk) begin
+        if (random_bp) rx_ready_i = ($urandom % 4) != 0;
+    end
 
     task automatic drain_and_check(input string name);
         idle(12);
+        wait (exp_flits.size() == 0 && exp_retries.size() == 0 || $time > 9ms);
         assert (exp_flits.size() == 0)
             else $fatal(1, "%s: %0d flits never delivered", name, exp_flits.size());
         assert (exp_retries.size() == 0)
@@ -142,7 +169,10 @@ module tb_rx_path;
     initial begin
         int seed;
         int since_err;
-        if ($value$plusargs("SEED=%d", seed)) rng = 32'(seed) ^ 32'h1357_9bdf;
+        if ($value$plusargs("SEED=%d", seed)) begin
+            rng = 32'(seed) ^ 32'h1357_9bdf;
+            process::self().srandom(seed);
+        end
         if ($test$plusargs("TRACE")) begin
             $dumpfile("build/rx_path.vcd");
             $dumpvars(0, tb_rx_path);
@@ -177,25 +207,51 @@ module tb_rx_path;
         send(0, 16'h0203, 32'h5000_0004);
         drain_and_check("error_between_back_to_back_flits");
 
-        // Random stream: random gaps and random errors. Error flits are kept
-        // at least 3 cycles apart, because the retry handler is busy for two
-        // cycles after each request (a known limitation of the skeleton).
+        // Errors on consecutive cycles: each one gets its own retry request.
+        send(1, 16'h0300, 32'h6000_0001);
+        send(2, 16'h0301, 32'h6000_0002);
+        send(3, 16'h0302, 32'h6000_0003);
+        send(0, 16'h0303, 32'h6000_0004);
+        send(1, 16'h0304, 32'h6000_0005);
+        send(0, 16'h0305, 32'h6000_0006);
+        send(1, 16'h0306, 32'h6000_0007);
+        drain_and_check("back_to_back_errors_each_retried");
+
+        // Long output stall: the path must fill, lower flit_ready_o, keep every
+        // flit, and deliver them all in order once the output is released.
+        rx_ready_i = 0;
+        fork
+            for (int i = 0; i < 40; i++) send(0, 16'h0400 + 16'(i), 32'h7000_0000 + 32'(i));
+        join_none
+        repeat (60) @(negedge clk);
+        assert (!flit_ready_o) else $fatal(1, "flit_ready_o still high with the output stalled");
+        // 8 flits (FIFO_DEPTH) are inside the path; the 9th waits at the input.
+        assert (exp_flits.size() == 8 + 1)
+            else $fatal(1, "expected 8 flits held and 1 waiting while stalled, have %0d",
+                        exp_flits.size());
+        rx_ready_i = 1;
+        wait fork;
+        drain_and_check("long_output_stall_no_loss");
+
+        // Random stream: random gaps, random errors (including back to back)
+        // and random output backpressure.
+        random_bp = 1;
         since_err = 10;
         for (int i = 0; i < 2000; i++) begin
             int kind;
             logic [31:0] r;
             r = next_rand();
-            kind = (r[3:0] == 0 && since_err >= 3) ? 1 + (int'(r[5:4]) % 3) : 0;
+            kind = (r[3:0] == 0 || (since_err == 0 && r[6])) ? 1 + (int'(r[5:4]) % 3) : 0;
             send(kind, 16'(16'h1000 + i), next_rand());
             since_err = (kind != 0) ? 0 : since_err + 1;
-            if (r[9:8] == 0) begin
-                idle(1 + int'(r[11:10]));
-                since_err += 1 + int'(r[11:10]);
-            end
+            if (r[9:8] == 0) idle(1 + int'(r[11:10]));
         end
-        drain_and_check("random_stream_with_errors");
+        random_bp = 0;
+        rx_ready_i = 1;
+        drain_and_check("random_stream_errors_and_backpressure");
 
-        $display("rx_path: %0d flits delivered, %0d retry requests", delivered, retries);
+        $display("rx_path: %0d flits delivered, %0d retry requests, %0d output stall cycles, %0d input not-ready cycles",
+                 delivered, retries, stall_cycles, not_ready_cycles);
         $finish;
     end
 
