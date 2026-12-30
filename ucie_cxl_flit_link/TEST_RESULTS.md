@@ -1,6 +1,6 @@
 # Test results
 
-Validation date: 2026-12-20. Simulator: Verilator 5.055 devel, `--assert`
+Validation date: 2026-12-30. Simulator: Verilator 5.054, `--assert`
 enabled, fatal-on-warning retained. Plan: [ADAPTER_TEST_PLAN.md](ADAPTER_TEST_PLAN.md).
 
 **Tested digital profile:** UCIe 1.0 Standard 256-byte Format 4 (CXL 256B) and
@@ -21,7 +21,7 @@ LinkError residency similarly reduced).
 | Shared sideband unit suite | 7 cases passed. |
 | PHY suite (PHY-01..17), seeds 1, 7, 42, 2026 | 691 cases passed per seed. |
 | Capability suite (CAP-01..16) | 92 cases passed: 21 peer profiles accepted, 33 rejected, plus FinCap/message/timeout/reset cases. |
-| State suite (LSM-01..15) | 59 cases passed. |
+| State suite (LSM-01..15) | 83 cases passed. |
 | Arbitration suite (ARB-01..11) | 43 cases passed. |
 | ALMP suite (ALMP-01..12) | 34 cases passed. |
 | Link suite, seeds 1, 7, 42, 2026 | 49 cases passed per seed (41 original + E2E-01..08). |
@@ -31,8 +31,8 @@ LinkError residency similarly reduced).
 | Waveform run (`make trace`, link seed 1) | 49 cases passed; `build/cxl_flit_link.vcd` generated. |
 | Reused FIFO and CRC generator | Byte-for-byte identical to the original repository files. |
 
-`make test` completed with exit status 0 with **4,118
-passing case executions** (7 + 7 + 92 + 59 + 43 + 34 + 4 × 691 + 4 × 49 + 4 × 95 + 4 × 134). No assertion
+`make test` completed with exit status 0 with **4,142
+passing case executions** (7 + 7 + 92 + 83 + 43 + 34 + 4 × 691 + 4 × 49 + 4 × 95 + 4 × 134). No assertion
 failed and no watchdog expired.
 
 ## Plan traceability
@@ -58,7 +58,7 @@ failed and no watchdog expired.
 | LSM-04 | 8 `LSM-04_PHY_loss_{TX,RX}_beat_0..3` | Abrupt loss at each beat; uncertain work bounded. |
 | LSM-05, LSM-06 | 8 cases | LinkReset idle/traffic/partial FDI flit and Disabled hold/exit from each side; exact flush accounting. |
 | LSM-07 | 5 cases | LinkError from protocol, remote, in negotiation, L1, Retrain. |
-| LSM-08 | 5 cases | Concurrent LinkReset/Disabled/LinkError/Retrain/PM requests. |
+| LSM-08 | 29 cases | Concurrent LinkReset/Disabled/LinkError/Retrain/PM requests. 24 of them are sweeps, see [below](#linkreset-and-disabled-around-retrain). |
 | LSM-09 | 7 cases | `rx_active_sts` held low per protocol and endpoint; LinkReset request dropped or delayed; contradicting response. |
 | LSM-10 | 2 cases | No stale capability or Active-entry message across PHY reset. |
 | LSM-11, LSM-12 | 7 cases | L1 wake from A, B, both; L2 and Reset exit; vLSM PMNAK with DP traffic; PM aborted by new work; Adapter PMNAK. |
@@ -94,6 +94,15 @@ windows): weights 1:1 → 96/95, max wait 1/1; 2:1 → 96/47, max wait 1/2;
 1:3 → 32/96; 4:4 → 96/92, max wait 4/4; 0:0 (treated as 1:1) → 96/95;
 15:1 → 96/6, cachemem max wait 15 flits; 0:5 → 20/96; 7:2 → 96/26. Every wait
 was within `weight[other]`.
+
+### LinkReset and Disabled around Retrain
+
+Each `LSM-08_*_sweep_*` case runs 140 timings, each from a fresh start: LinkReset,
+Disabled, or LinkReset crossing the peer's Disabled is requested 0 to 69 clocks after
+a Retrain request, or after a wake from L1, at either endpoint. The 24 cases cover
+both formats and both requesters. Every timing must reach the requested state
+(Disabled when the two cross) on both sides without an error, then bring the link up
+again and pass traffic.
 
 ## End-to-end scenarios
 
@@ -302,6 +311,17 @@ request in L1 is followed by a real one, as the other side could not notice (RDI
 | `reset_after_TX_beat_3` had no abort | 1 accepted flit counted as flushed | Per-stream abort accounting is now explicit. |
 
 ## RTL issues found and fixed during verification
+
+Found by requesting LinkReset and Disabled at every clock around a Retrain:
+
+- The adapter controller forgot a LinkReset or Disabled request it had already sent
+  if RDI entered Retrain before the response, so the response raised
+  `ERR_SB_PROTOCOL` and a clean link ended in LinkError. It now enters the state.
+- A LinkReset or Disabled request sent in the clock in which RDI returned to Active was
+  overwritten by that state change, with the same result. RDI leaving a PM state for
+  Retrain had the same pattern; it was reordered as a precaution, as no test failed on it.
+- A controller in LinkReset did not follow RDI into a Disabled requested by the peer,
+  so the link could stay down.
 
 Found by the PHY and RDI suites while RDI state changes moved to real messages:
 

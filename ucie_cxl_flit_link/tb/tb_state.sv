@@ -70,6 +70,37 @@ task automatic do_pm(input logic [3:0] kind,input int waker);
     set_goals(ST_ACTIVE);
     bring_up(1,6000);
 endtask
+// LinkReset or Disabled from endpoint e, d=0..69 clocks after a Retrain request
+// or an L1 wake at endpoint rt, each from a fresh start. If crossed, the other
+// endpoint asks for Disabled in the same clock, which must win.
+task automatic sweep_down(input bit f68,input bit l1,input int e,input logic [3:0] g,input bit crossed=0);
+    automatic logic [3:0] last=crossed ? ST_DISABLED : g;
+    automatic string name={"LSM-08_",sname(g)};
+    if (crossed) name={name,"_vs_Disabled"};
+    if (l1) name={name,"_sweep_L1_exit"}; else name={name,"_sweep_Retrain"};
+    name=$sformatf("%s_%0dB_from_%s",name,f68 ? 68 : 256,e!=0?"B":"A");
+    for (int rt=0;rt<2;rt++) for (int d=0;d<70;d++) begin
+        start_case($sformatf("%s_rt%0d_d%0d",name,rt,d),0);
+        if (f68) adapter_caps_i='{default:64'h82};
+        bring_up();
+        if (l1) begin
+            set_goals(ST_L1);
+            `WAIT_UNTIL(rdi_state_o[0]==ST_L1 && rdi_state_o[1]==ST_L1, 8000, "L1")
+            for (int p=0;p<2;p++) goal[rt][p]=ST_ACTIVE;
+        end else begin retrain_req_i[rt]=1; tick(); retrain_req_i=0; end
+        tick(d);
+        clear_seen(); goal[e][P_IO]=g;
+        if (crossed) goal[1-e][P_IO]=ST_DISABLED;
+        `WAIT_UNTIL((seen_a[0][last] && seen_a[1][last] && seen_r[0][last] && seen_r[1][last]) || error_o!=0, 1500, "destructive state")
+        tick(12);
+        assert(error_o==0) else $fatal(1,"%s: error A=%0d B=%0d",case_name,error_o[0],error_o[1]);
+        reconcile(0);
+        set_goals(ST_ACTIVE); bring_up(1,4000);
+        traffic_all(2); close_boundary("sweep");
+        assert(error_o==0 && all_active()) else $fatal(1,"%s: no recovery",case_name);
+    end
+    case_name=name; pass_case("140 timings");
+endtask
 
 initial begin
     rng=32'h2026;
@@ -223,6 +254,11 @@ initial begin
         snapshot_counters(); clear_seen();
         `WAIT_UNTIL(seen_a[0][ST_LINKRESET] && seen_a[1][ST_LINKRESET], 3000, "LinkReset over PM")
         tick(12); reconcile(0); set_goals(ST_ACTIVE); bring_up(1,4000); traffic_all(4); finish_good();
+    end
+    for (int f=0;f<2;f++) for (int l1=0;l1<2;l1++) for (int e=0;e<2;e++) begin
+        sweep_down(f!=0,l1!=0,e,ST_LINKRESET);
+        sweep_down(f!=0,l1!=0,e,ST_DISABLED);
+        sweep_down(f!=0,l1!=0,e,ST_LINKRESET,1);
     end
     // ---------------- LSM-09 delayed/dropped/contradicting responses ------------
     for (int e=0;e<2;e++) for (int p=0;p<2;p++) begin
