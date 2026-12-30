@@ -23,7 +23,8 @@ package ucie_flit_pkg;
     endfunction
 
     // pl_speedmode / pl_lnk_cfg encodings (UCIe 1.0 Table 114). Retry is needed
-    // above 8 GT/s in Flit Mode (section 3.7) and is not implemented.
+    // above 8 GT/s in Flit Mode (section 3.7). It exists for 68B flits, but the
+    // supported speed is still limited to 8 GT/s.
     localparam logic [2:0] SPEED_4GT=3'd0, SPEED_8GT=3'd1, SPEED_32GT=3'd5;
     localparam logic [2:0] WIDTH_X8=3'd1, WIDTH_X64=3'd4, WIDTH_X256=3'd6;
     localparam logic [2:0] MAX_SPEED_NO_RETRY=SPEED_8GT;
@@ -36,12 +37,20 @@ package ucie_flit_pkg;
     // Protocol-interface indices on the top level and inside the adapter.
     localparam int P_IO=0, P_CM=1;
 
+    // log2 of the clocks one 64B beat takes: x64 and wider at 8 GT/s need one.
+    function automatic logic [2:0] beat_shift(input logic [2:0] speed,width);
+        int free;
+        free=int'(width)+2+(speed==SPEED_4GT ? 2 : 3);
+        return free>=9 ? 3'd0 : 3'(9-free);
+    endfunction
+
     // Hardware-implemented capability masks. Inputs are ANDed with these
     // before advertisement, so unimplemented engines are never advertised.
-    // Adapter: 68B Flit Mode [1], CXL 256B Flit Mode [2] and Stack0_Enable [7];
-    // DP/UP are role bits.
+    // Adapter: 68B Flit Mode [1], CXL 256B Flit Mode [2], Retry [5] and
+    // Stack0_Enable [7]; DP/UP are role bits. Retry exists for 68B flits only,
+    // so adapter_advertised() drops it unless 68B is the only format offered.
     // CXL: CXL.io [1], CXL.mem [2], CXL 2.0 capable [4] (required for CXL ports).
-    localparam logic [63:0] ADAPTER_IMPL_MASK = 64'h86;
+    localparam logic [63:0] ADAPTER_IMPL_MASK = 64'ha6;
     localparam logic [63:0] CXL_IMPL_MASK = 64'h16;
     localparam logic [63:0] ADAPTER_CAPS = 64'h86;
     localparam logic [63:0] CXL_CAPS = 64'h16;
@@ -72,6 +81,23 @@ package ucie_flit_pkg;
     // Format 2 (68B) Flit Header without Retry, Table 11; bits [15:8] = byte 1.
     // The PDS header sets byte 0 bit 4 and byte 1 bits 7 and 6 (section 3.2.2).
     localparam logic [15:0] PDS_HEADER=16'hc010;
+    // Table 12 (with Retry): byte 0 [3:0] = S[7:4], byte 1 [5:4] = kind of
+    // sequence number, byte 1 [3:0] = S[3:0]. A PDS carries the inverted number
+    // of the next flit, which is a fourth PDS condition.
+    localparam logic [1:0] RTY_EXPLICIT=2'b00, RTY_ACK=2'b01, RTY_NAK=2'b10;
+    function automatic logic [15:0] flit68_retry_header(input logic [1:0] pid,kind,
+                                                        input logic [7:0] seq);
+        return {2'b00,kind,seq[3:0],pid,2'b00,seq[7:4]};
+    endfunction
+    function automatic logic [7:0] flit68_seq(input logic [15:0] h);
+        return {h[3:0],h[11:8]};
+    endfunction
+    function automatic bit is_retry_pds(input logic [15:0] h,input bit known,
+                                        input logic [7:0] next);
+        bit seq_ok;
+        seq_ok=known && h[13:12]==RTY_EXPLICIT && flit68_seq(h)==~next;
+        return 3'(h[4])+3'(h[15])+3'(h[14])+3'(seq_ok)>=3'd2;
+    endfunction
     localparam logic [3:0] FMT_CXL68=4'b0010, FMT_CXL256=4'b0100; // pl_protocol_flitfmt
     function automatic logic [15:0] flit68_header(input logic [1:0] pid);
         return {8'h00,pid,6'b0};
@@ -99,6 +125,13 @@ package ucie_flit_pkg;
         result=caps & ~(64'h3 << 21);
         result[21]=dp;
         result[22]=!dp;
+        return result;
+    endfunction
+    // What this endpoint may advertise out of its local settings.
+    function automatic logic [63:0] adapter_advertised(input logic [63:0] caps);
+        logic [63:0] result;
+        result=caps & ADAPTER_IMPL_MASK;
+        if (!result[1] || result[2]) result[5]=0;
         return result;
     endfunction
     // Received AdvCap.Adapter field validity: role, Retimer, dependencies.
@@ -129,8 +162,12 @@ package ucie_flit_pkg;
     function automatic bit flit68_selected(input logic [63:0] fin);
         return !fin[0] && fin[1] && !fin[2] && !fin[3];
     endfunction
+    function automatic bit retry_selected(input logic [63:0] fin);
+        return fin[5] && flit68_selected(fin);
+    endfunction
     function automatic bit adapter_fin_supported(input logic [63:0] fin);
-        return !fin[0] && (fin[2] || flit68_selected(fin)) && !fin[9] && !fin[10] && !fin[5] &&
+        return !fin[0] && (fin[2] || flit68_selected(fin)) && !fin[9] && !fin[10] &&
+               (!fin[5] || retry_selected(fin)) &&
                !fin[6] && fin[7] && !fin[8];
     endfunction
     function automatic logic [63:0] resolve_cxl(input logic [63:0] a,b);

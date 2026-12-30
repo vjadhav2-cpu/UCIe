@@ -3,9 +3,12 @@
 Validation date: 2026-12-20. Simulator: Verilator 5.055 devel, `--assert`
 enabled, fatal-on-warning retained. Plan: [ADAPTER_TEST_PLAN.md](ADAPTER_TEST_PLAN.md).
 
+68B retry was added and `make test` and `make lint` were repeated on 2026-12-30 with
+Verilator 5.054 (the waveform run was not).
+
 **Tested digital profile:** UCIe 1.0 Standard 256-byte Format 4 (CXL 256B) and
 68-byte Format 2 (CXL 68B), CRC
-enabled, retry disabled, Stack 0 only, CXL.io and CXL.cachemem interfaces (CXL.mem
+enabled, retry disabled (68B also with retry), Stack 0 only, CXL.io and CXL.cachemem interfaces (CXL.mem
 traffic on cachemem), endpoint A = DP and B = UP, 512-bit beats, four-entry flit
 FIFOs per protocol and direction, two-clock mainband latency, common clock and
 reset, behavioral PHY. Testbenches shorten the RTL timers (negotiation timeout
@@ -26,13 +29,14 @@ LinkError residency similarly reduced).
 | ALMP suite (ALMP-01..12) | 34 cases passed. |
 | Link suite, seeds 1, 7, 42, 2026 | 49 cases passed per seed (41 original + E2E-01..08). |
 | 68B suite (F68-01..12), seeds 1, 7, 42, 2026 | 95 cases passed per seed. |
+| 68B retry suite (RT-01..14), seeds 1, 7, 42, 2026 | 204 cases passed per seed. |
 | RDI suite (RDI-01..27), seeds 1, 7, 42, 2026 | 134 cases passed per seed. |
 | RTL lint | Passed without warnings. |
 | Waveform run (`make trace`, link seed 1) | 49 cases passed; `build/cxl_flit_link.vcd` generated. |
 | Reused FIFO and CRC generator | Byte-for-byte identical to the original repository files. |
 
-`make test` completed with exit status 0 with **4,118
-passing case executions** (7 + 7 + 92 + 59 + 43 + 34 + 4 × 691 + 4 × 49 + 4 × 95 + 4 × 134). No assertion
+`make test` completed with exit status 0 with **4,934
+passing case executions** (7 + 7 + 92 + 59 + 43 + 34 + 4 × 691 + 4 × 49 + 4 × 95 + 4 × 134 + 4 × 204). No assertion
 failed and no watchdog expired.
 
 ## Plan traceability
@@ -150,6 +154,64 @@ copy, and the 68B suite failed on all seven: header left out of the CRC, one zer
 beat instead of two, stalled PDS not held, zero-beat check removed, stall
 acknowledged with an open stream, aborted flit tail not counted, and PDS
 requiring all three bits.
+
+## 68B flit retry
+
+The testbench flips bits in beats between the PHYs. The scoreboards then require
+every flit to arrive once, in order, and unchanged.
+
+| ID | Cases | What is checked |
+| --- | --- | --- |
+| RT-01 | 5 | Retry is on only if both sides offer it with 68B and without 256B; otherwise the link runs as before. |
+| RT-02 | 7 | Clean link: 256 flits each way at once take 278 beats (272 are data), one way 275 beats with NOP flits returning the Acks; single flits; random gaps and stalls. |
+| RT-03 | 104 | One random bit in each of 20 stream beats, both directions; every PDS header bit alone (tolerated); every header bit of both zero beats and of the first flit. |
+| RT-04 | 13 | Flit headers damaged into a PDS, and a PDS damaged beyond recognition. |
+| RT-05 | 9 | Lost Acks and lost Naks, a replay nobody asked for, and a stream cut off by another vendor's sender. |
+| RT-06, RT-07 | 16, 7 | Both directions damaged together; the replay damaged as well. |
+| RT-08, RT-09 | 1, 2 | Full replay buffer stops new flits; sequence numbers wrap from 255 to 1. |
+| RT-10 | 2 | Retrain after four useless replays; `ERR_TIMEOUT` if no Ack or Nak arrives at all. |
+| RT-11 | 24 | Retrain, L1, L2, LinkReset, and Disabled with damaged or unacknowledged flits; no power-down before the last Ack. |
+| RT-12 | 7 | Widths x8, x16, and x32 at 4 and 8 GT/s with damage; random stalls. |
+| RT-13 | 5 | 2,000 flits each with one beat in 200, 60, 20, 10, and 6 damaged. |
+| RT-14 | 2 | Seeded traffic and transitions, clean and damaged. |
+
+| RT-13, seed 1: 2,000 flits, beats damaged | Naks | Replays | Flits sent again | Flits lost |
+| --- | --- | --- | --- | --- |
+| 1 in 200 (16 beats) | 16 | 16 | 131 | 0 |
+| 1 in 60 (44) | 38 | 31 | 344 | 0 |
+| 1 in 20 (191) | 144 | 104 | 1,440 | 0 |
+| 1 in 10 (739) | 361 | 240 | 3,840 | 0 |
+| 1 in 6 (1,960) | 709 | 397 | 7,721 | 0 |
+
+An independent monitor decodes the wire: sequence numbers, explicit and Ack/Nak
+headers, PDS numbers, CRC, and that every replayed flit equals the original.
+
+**Seeded bugs.** Eleven deliberate RTL bugs were tried one at a time in a scratch copy,
+and the retry suite failed on all eleven with seeds 1 and 7: implicit number after a
+jump, duplicates delivered, receiver never realigns, replay skips the oldest flit,
+power-down before the last Ack, Nak never repeated, first flit of a stream not
+explicit, Ack number 0 accepted, PDS number not inverted, replay buffer limit ignored,
+and replay into an open stream.
+
+**More seeds.** Seeds 1–200: 199 passed. Seed 99 stops in RT-14 on the clean link
+because of the controller race below, which does not involve retry.
+
+**Known issue, not fixed here.** If LinkReset is requested just as a Retrain ends, one
+adapter can send its LinkReset message before the peer has left Retrain. The peer then
+reports `ERR_SB_PROTOCOL` and the link ends in LinkError. The version before retry was
+added does the same, with 256B and 68B flits: 8 of 280 request timings tried.
+
+**Found and fixed while testing retry**
+
+- A stream cut off for a replay could pass the 16-bit CRC when joined to the next
+  beat, which delivered a wrong payload (one seed in 100). The sender now closes the
+  stream first.
+- With both directions damaged, both Naks could be lost and both sides waited for the
+  full timeout. A Nak is now repeated up to three times.
+- After an Ack arrived in the middle of a replay, the next flit relied on "previous
+  number plus one" although numbers had been skipped. It now carries its own number.
+- One damaged bit in a zero beat could look like an Ack with the reserved number 0 and
+  was not counted as damage.
 
 ## RDI handshakes
 
@@ -352,7 +414,7 @@ Logs are written under `build/` (see the [README](README.md) for the list).
 ## Not claimed
 
 These results verify the tested digital profile above. They do not claim retry
-or replay support, physical 8 GT/s (or any) line rate, complete CXL
+for 256B flits, retry compatibility with another vendor's adapter, physical 8 GT/s (or any) line rate, complete CXL
 transactions or devices, valid CXL 2.0 68B payload contents, or CXL/UCIe
 conformance.
 

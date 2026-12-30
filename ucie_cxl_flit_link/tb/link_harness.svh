@@ -7,7 +7,8 @@
 // from reference_pkg; ALMPs on the wire are decoded independently.
 // The flit format follows the negotiated result (is68): in Format 2 each queued
 // flit is sent as one 64B FDI beat (bytes 2..65 of the 256B fixture) and the
-// wire monitor decodes the packed 68B stream, including PDS, on its own.
+// wire monitor decodes the packed 68B stream, including PDS, on its own. With
+// Retry negotiated (is_rt) monitor68r checks sequence numbers and replays too.
 import ucie_flit_pkg::*;
 import reference_pkg::*;
 `ifndef H_TIMEOUT
@@ -15,7 +16,7 @@ import reference_pkg::*;
 `endif
 localparam int T_TIMEOUT=`H_TIMEOUT;
 localparam int T_VLSM_NAK=20, T_VLSM_PMTO=400, T_AD_NAK=20, T_HOLDOFF=16,
-               T_RETRY=40, T_READY=8, T_RETRAIN=16, T_LOSS=16, T_LERR=40;
+               T_RETRY=40, T_REPLAY=64, T_RETRY_TO=4000, T_READY=8, T_RETRAIN=16, T_LOSS=16, T_LERR=40;
 
 // Bounded wait: the watchdog bound comes from the reference timing contract.
 `define WAIT_UNTIL(cond,bound,msg) \
@@ -53,6 +54,9 @@ logic [1:0][1:0][31:0] tx_accept_count_o,tx_sent_count_o,rx_good_count_o;
 logic [1:0][1:0][31:0] delivered_count_o,tx_flush_count_o,rx_flush_count_o,tx_partial_count_o;
 logic [1:0][31:0] almp_tx_count_o,almp_rx_count_o,almp_discard_count_o,nop_count_o,rx_partial_count_o;
 logic [1:0][1:0][1:0] tx_collect_o;
+logic [1:0] retry_on_o;
+logic [1:0][7:0] retry_unacked_o;
+logic [1:0][31:0] replay_count_o,nak_count_o,rx_bad_count_o,rx_duplicate_count_o;
 logic [1:0][1:0] rx_collect_o,sb_credits_o;
 logic [1:0][31:0] sb_tx_count_o,sb_rx_count_o;
 logic [1:0][511:0] wire_data_o;
@@ -64,12 +68,16 @@ ucie_cxl_flit_link_top #(.TIMEOUT_CYCLES(T_TIMEOUT),.VLSM_PMNAK_CYCLES(T_VLSM_NA
     .VLSM_PM_TIMEOUT_CYCLES(T_VLSM_PMTO),.ADAPTER_PMNAK_CYCLES(T_AD_NAK),
     .PM_HOLDOFF_CYCLES(T_HOLDOFF),.PM_RETRY_CYCLES(T_RETRY),.READY_CYCLES(T_READY),
     .RETRAIN_CYCLES(T_RETRAIN),.LOSS_CYCLES(T_LOSS),.LINKERROR_CYCLES(T_LERR),
-    .PHY_PMNAK_CYCLES(T_AD_NAK),.PHY_TIMEOUT_CYCLES(3000)) dut(.*);
+    .PHY_PMNAK_CYCLES(T_AD_NAK),.PHY_TIMEOUT_CYCLES(3000),
+    .REPLAY_TIMEOUT_BEATS(T_REPLAY),.RETRY_TIMEOUT_CYCLES(T_RETRY_TO)) dut(.*);
 
 typedef logic [2047:0] fl_t;
 // Negotiated format by the reference truth table (Table 16).
 function automatic bit is68(input int e);
     return ref_format(ref_unpack(fin_adapter_o[e]),fin_cxl_o[e])==FMT2_68B;
+endfunction
+function automatic bit is_rt(input int e);
+    return is68(e) && fin_adapter_o[e][5];
 endfunction
 function automatic logic [1:0] pid_of(input int p);
     return p==P_IO ? PID_IO : PID_CM;
@@ -150,6 +158,15 @@ logic [3:0] want_fmt[2];
 int beats68[2],pds_wire[2],flits68[2];
 int err68_at[2]='{-1,-1};          // beat number to corrupt (one shot)
 logic [511:0] err68_mask[2];
+// ---- Retry: random damage and the wire monitor's own bookkeeping ----
+int err_den[2];                    // damage one beat in err_den (0: never)
+logic [511:0] err_rand[2];
+int n_damaged[2];                  // beats damaged on the wire
+bit lossy=0;                       // damage allowed: relaxes the accounting of reconcile()
+logic [513:0] r_hist[2][256];      // {pid, payload} by sequence number
+int r_next[2]='{1,1},r_prev[2];     // next new number / number of the last payload flit
+bit r_fresh[2],r_acknak[2];
+int r_new[2],r_replayed[2],r_nop[2],r_acks[2],r_naks[2],r_wraps[2];
 typedef struct {int cyc; bit req; logic [3:0] st; logic [3:0] tgt; logic [7:0] msg;} almp_ev_t;
 almp_ev_t almp_log[2][$];
 typedef struct {int cyc; logic [127:0] pkt;} sb_ev_t;
@@ -178,7 +195,8 @@ task automatic reset_scoreboards();
         end
         almp_log[e].delete(); sb_log[e].delete(); sb_txlog[e].delete(); phy_log[e].delete(); trn_log[e].delete(); phy_txlog[e].delete(); grant_log[e].delete(); grant_cyc[e].delete();
         wq[e].delete(); zero_left[e]=0; hdr_seen[e]=0; beats68[e]=0; pds_wire[e]=0; flits68[e]=0;
-        err68_at[e]=-1; err68_mask[e]='0;
+        err68_at[e]=-1; err68_mask[e]='0; err_den[e]=0; err_rand[e]='0; n_damaged[e]=0;
+        r_new[e]=0; r_replayed[e]=0; r_nop[e]=0; r_acks[e]=0; r_naks[e]=0; r_wraps[e]=0;
         w_idx[e]=0; nop_wire[e]=0; alteration[e]='0; alt_pending[e]=0; rx_beats[e]=0;
         rdi_random[e]=0; stall_beat[e]=-1; stall_len[e]=0; stall_left[e]=0; stall_done[e]=0; stall_was[e]=0;
         for (int p=0;p<2;p++) begin beats_in[e][p]=0; streak[e][p]=0; max_streak[e][p]=0; end
@@ -191,7 +209,8 @@ endtask
 always @(negedge clk) begin
     cycle++;
     for (int e=0;e<2;e++) begin
-        mainband_xor_i[e]=is68(e) ? (beats68[e]==err68_at[e] ? err68_mask[e] : '0) : alteration[e][w_idx[e]*512+:512];
+        err_rand[e]=err_den[e]>0 && int'(random_word()>>1)%err_den[e]==0 ? random_damage() : '0;
+        mainband_xor_i[e]=is68(e) ? (beats68[e]==err68_at[e] ? err68_mask[e] : err_rand[e]) : alteration[e][w_idx[e]*512+:512];
         if (rst_n) begin
             if (stall_left[e]>0) begin rdi_tx_allow_i[e]=0; stall_left[e]--; stall_was[e]=1; end
             else if (stall_was[e]) begin rdi_tx_allow_i[e]=1; stall_was[e]=0; end
@@ -340,7 +359,10 @@ always @(posedge clk) begin
             // granted flit may wait for a slow link and must still complete.
             if (!beat_waiting[e]) grant_state[e]=fdi_pl_state_sts_o[e];
             beat_waiting[e]=dut.tx_valid[e] && !wire_valid_o[e];
-            if (is68(e)) monitor68(e);
+            if (!is_rt(e)) begin r_next[e]=1; r_prev[e]=0; r_fresh[e]=1; r_acknak[e]=0; end
+            if (wire_valid_o[e] && mainband_xor_i[e]!=0) n_damaged[e]++;
+            if (is_rt(e)) monitor68r(e);
+            else if (is68(e)) monitor68(e);
             else if (wire_valid_o[e]) begin
                 fl_t full,orig,wanted;
                 logic [1:0] pid;
@@ -545,6 +567,106 @@ task automatic monitor68(input int e);
         assert(wq[e].size()==0 && zero_left[e]==0)
             else $fatal(1,"%s: open 68B stream idled from %0d",case_name,e);
 endtask
+
+// Format 2 with Retry, decoded the same way. Independent of the DUT's engine:
+// flits are kept by sequence number, a replay must repeat the original exactly and
+// start a new stream, and no stream may be cut off. The scoreboards at the FDI
+// prove that nothing is lost, repeated or reordered.
+function automatic int ref_seq_next(input int s); return s==255 ? 1 : s+1; endfunction
+function automatic int ref_seq_dist(input int a,input int b); return (b-a+255)%255; endfunction
+task automatic monitor68r(input int e);
+    logic [511:0] d;
+    if (wire_valid_o[e]) begin
+        d=wire_data_o[e]^mainband_xor_i[e];
+        beats68[e]++;
+        if (zero_left[e]>0) begin
+            assert(d==0) else $fatal(1,"%s: nonzero beat after PDS from %0d",case_name,e);
+            zero_left[e]--;
+        end else begin
+            for (int b=0;b<64;b++) wq[e].push_back(d[b*8+:8]);
+            while (wq[e].size()>0) begin
+                logic [543:0] got;
+                logic [1:0] pid;
+                int seq,kind,own;
+                logic [7:0] b0,b1;
+                b0=wq[e][0]; b1=wq[e][1];
+                seq=int'(b0[3:0])*16+int'(b1[3:0]); kind=int'(b1[5:4]);
+                if (b0[7:4]==4'h1 && b1[7:4]==4'hc) begin
+                    assert(!r_fresh[e]) else $fatal(1,"%s: PDS for an empty stream from %0d",case_name,e);
+                    // The next flit: a new one, or the first of a replay.
+                    assert(ref_seq_dist(255-seq,r_next[e])<=32)
+                        else $fatal(1,"%s: PDS number %0d after flit %0d",case_name,seq,r_prev[e]);
+                    for (int b=2;b<wq[e].size();b++) assert(wq[e][b]==0)
+                        else $fatal(1,"%s: nonzero PDS padding from %0d",case_name,e);
+                    wq[e].delete(); zero_left[e]=2; pds_wire[e]++; r_fresh[e]=1;
+                    break;
+                end
+                if (wq[e].size()<68) break;
+                for (int b=0;b<68;b++) got[b*8+:8]=wq[e][b];
+                assert(got[528+:16]==reference_crc(1024'(got[527:0])))
+                    else $fatal(1,"%s: damaged or cut flit sent by %0d",case_name,e);
+                for (int b=0;b<68;b++) void'(wq[e].pop_front());
+                flits68[e]++; pid=got[7:6];
+                assert(got===ref_format68_retry(got[16+:512],pid,kind,seq) && kind<3 && seq!=0)
+                    else $fatal(1,"%s: retry header %h from %0d",case_name,got[15:0],e);
+                if (kind!=0) begin
+                    // Never acknowledge what the other side has not sent.
+                    assert(ref_seq_dist(seq,r_next[1-e]) inside {[1:33]})
+                        else $fatal(1,"%s: Ack/Nak %0d from %0d, next is %0d",case_name,seq,e,r_next[1-e]);
+                    if (kind==1) r_acks[e]++; else r_naks[e]++;
+                end
+                if (pid==PID_NOP) begin
+                    assert(kind!=0 && got[16+:512]==0) else $fatal(1,"%s: NOP flit from %0d",case_name,e);
+                    r_nop[e]++; r_acknak[e]=1; r_fresh[e]=0;
+                    continue;
+                end
+                assert(kind==0 || (!r_fresh[e] && !r_acknak[e]))
+                    else $fatal(1,"%s: flit without an explicit number from %0d",case_name,e);
+                own=kind==0 ? seq : ref_seq_next(r_prev[e]);
+                assert(r_fresh[e] || own==r_next[e] || ref_seq_dist(r_prev[e],own)<=32)
+                    else $fatal(1,"%s: %0d went back from flit %0d to %0d in one stream",case_name,e,r_prev[e],own);
+                r_prev[e]=own; r_acknak[e]=kind!=0; r_fresh[e]=0;
+                if (own!=r_next[e]) begin
+                    assert(ref_seq_dist(own,r_next[e])<=32 && r_hist[e][own]==={pid,got[16+:512]})
+                        else $fatal(1,"%s: replay of %0d differs (next %0d) from %0d",case_name,own,r_next[e],e);
+                    r_replayed[e]++;
+                    continue;
+                end
+                r_hist[e][own]={pid,got[16+:512]}; r_new[e]++;
+                r_next[e]=ref_seq_next(own); if (own==255) r_wraps[e]++;
+                if (pid==PID_IO || pid==PID_CM) begin
+                    automatic int p=pid==PID_IO ? 0 : 1;
+                    logic [543:0] want;
+                    assert(exp_wire[e][p].size()>0)
+                        else $fatal(1,"%s: unexpected 68B wire flit from %0d",case_name,e);
+                    want=544'(exp_wire[e][p].pop_front());
+                    assert(got[16+:512]===want[16+:512])
+                        else $fatal(1,"%s: 68B wire mismatch dir %0d protocol %0d",case_name,e,p);
+                    wire_done[e][p]++;
+                    grant_log[e].push_back(p); grant_cyc[e].push_back(cycle);
+                end else begin
+                    almp_ev_t ev;
+                    ev.cyc=cycle; ev.msg=got[31:24]; ev.req=got[39]; ev.st=got[35:32]; ev.tgt=got[43:40];
+                    assert(got[16+:512]===512'({4'h0,ev.tgt,ev.req,3'b0,ev.st,8'h08,8'h00}))
+                        else $fatal(1,"%s: 68B ALMP wire format mismatch",case_name);
+                    almp_log[e].push_back(ev);
+                    grant_log[e].push_back(2); grant_cyc[e].push_back(cycle);
+                end
+            end
+        end
+    end else if (rdi_state_o[e]!=ST_ACTIVE) begin
+        wq[e].delete(); zero_left[e]=0; r_fresh[e]=1; r_acknak[e]=0;
+    end
+endtask
+// One to three flipped bits, or a burst within 16 bits: always caught by the CRC
+// when only one beat of a flit is hit.
+function automatic logic [511:0] random_damage();
+    logic [511:0] m;
+    m='0;
+    if ((random_word()&3)==0) m=512'(16'(random_word())|16'h1)<<(int'(random_word()>>1)%497);
+    else repeat (1+int'(random_word()&32'hff)%3) m[int'(random_word()>>1)%512]=1;
+    return m;
+endfunction
 
 // ---------------- RDI handshake rules (UCIe 1.0 8.1.3, 8.1.6) -------------------
 // Runs in every link-level suite. Index 1 of each history is the older sample.
@@ -767,6 +889,13 @@ task automatic reconcile(input bit abrupt);
         dtx=tx_flush_count_o[e][p]-base_txf[e][p];
         drx=rx_flush_count_o[1-e][p]-base_rxf[1-e][p];
         unc=n-dtx-drx;
+        // With damage a flit may be on its way again: it was sent, but neither
+        // delivered nor flushed. What was delivered is still checked in order.
+        if (lossy) begin
+            aborted[e][p]+=n;
+            exp_rx[e][p].delete(); exp_wire[e][p].delete(); src_q[e][p].delete();
+            continue;
+        end
         if (exp_wire[e][p].size()!=dtx) begin
             dump_trace(); debug_state();
             $display("acc %0d sent %0d flush %0d base %0d wire_done %0d partial %0d",tx_accept_count_o[e][p],

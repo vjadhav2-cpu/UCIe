@@ -65,6 +65,19 @@ package reference_pkg;
         return v;
     endfunction
 
+    // The same with Retry (Table 12): kind 0 explicit, 1 Ack, 2 Nak.
+    function automatic logic [543:0] ref_format68_retry(input logic [511:0] payload,
+        input logic [1:0] pid, input int kind, input int seq);
+        logic [543:0] v;
+        logic [1023:0] covered;
+        v=ref_format68(payload,pid); covered='0;
+        v[0*8+:4]=4'(seq/16);
+        v[1*8+:8]=8'(kind*16+seq%16);
+        for (int b=0;b<66;b++) covered[b*8+:8]=v[b*8+:8];
+        v[66*8+:16]=reference_crc(covered);
+        return v;
+    endfunction
+
     // ---------------- ALMP (CXL 3.0 Tables 5-5, 5-6) -------------------------
     typedef struct packed {
         logic request;       // 1 = Request ALMP, 0 = Status ALMP
@@ -167,10 +180,11 @@ package reference_pkg;
         return PROT_NONE;
     endfunction
     // Declared operating profile (ADAPTER_TEST_PLAN contract): CXL, Format 4
-    // or Format 2, Stack 0 only, retry disabled. Everything else is not implemented.
+    // or Format 2, Stack 0 only, retry for Format 2 only. Everything else is not
+    // implemented.
     function automatic bit ref_profile_ok(input adapter_caps_t f, input logic [63:0] cxl);
         return (ref_format(f,cxl)==FMT4_CXL256 || ref_format(f,cxl)==FMT2_68B) && ref_protocol(f,cxl)==PROT_CXL &&
-               f.stack0 && !f.stack1 && !f.multi && !f.retry;
+               f.stack0 && !f.stack1 && !f.multi && (!f.retry || ref_format(f,cxl)==FMT2_68B);
     endfunction
     // Local advertisement contract: only implemented engines are advertised.
     function automatic adapter_caps_t ref_advertise(input logic [63:0] local_caps, input bit dp);
@@ -180,6 +194,7 @@ package reference_pkg;
         c.b68=l.b68;
         c.cxl256=l.cxl256;
         c.stack0=l.stack0;
+        c.retry=l.retry && l.b68 && !l.cxl256;   // only an endpoint limited to 68B
         c.dp=dp; c.up=!dp;
         return c;
     endfunction

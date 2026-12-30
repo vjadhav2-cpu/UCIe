@@ -120,8 +120,8 @@ module ucie_adapter_ctrl #(
 
     assign sb_packet_o=tx_packet;
     // Trained speed and width (UCIe 3.1.1.1 and 3.7), relevant only while RDI is
-    // Active or Retrain. The PHY must not train above 8 GT/s for an Adapter
-    // without Retry; if it does, the link is refused before negotiation.
+    // Active or Retrain. Above 8 GT/s is not supported: the PHY must not
+    // train there, and if it does, the link is refused before negotiation.
     wire speed_relevant=rdi_active || rdi_state_sts_i==ST_RETRAIN;
     wire link_reserved=rdi_speedmode_i>SPEED_32GT || rdi_lnk_cfg_i<WIDTH_X8 ||
                        rdi_lnk_cfg_i>WIDTH_X256;
@@ -531,8 +531,8 @@ module ucie_adapter_ctrl #(
         else begin
             case (phase)
                 D_ADV_A: if (!tx_pending) begin
-                    local_adv<=role_caps(adapter_caps_i & ADAPTER_IMPL_MASK,1);
-                    send_packet(1,1,0,role_caps(adapter_caps_i & ADAPTER_IMPL_MASK,1));
+                    local_adv<=role_caps(adapter_advertised(adapter_caps_i),1);
+                    send_packet(1,1,0,role_caps(adapter_advertised(adapter_caps_i),1));
                     phase<=D_WAIT_A;
                 end
                 D_WAIT_A: if (sb_valid_i) begin
@@ -575,8 +575,8 @@ module ucie_adapter_ctrl #(
                     else begin peer_adapter<=rx_data; phase<=U_ADV_A; end
                 end
                 U_ADV_A: if (!tx_pending) begin
-                    local_adv<=role_caps(adapter_caps_i & ADAPTER_IMPL_MASK,0);
-                    send_packet(1,1,0,role_caps(adapter_caps_i & ADAPTER_IMPL_MASK,0));
+                    local_adv<=role_caps(adapter_advertised(adapter_caps_i),0);
+                    send_packet(1,1,0,role_caps(adapter_advertised(adapter_caps_i),0));
                     phase<=U_WAIT_FA;
                 end
                 U_WAIT_FA: if (sb_valid_i) begin

@@ -4,11 +4,11 @@ SEEDS ?= 1 7 42 2026
 RTL := $(wildcard rtl/*.sv) rtl/ucie_sync_fifo.v
 FLAGS := --binary --timing --assert --trace -j $(JOBS)
 .PHONY: test test-codec test-link test-sideband test-capability test-state test-arbmux test-almp \
-	test-flit68 test-rdi test-phy fixtures lint trace clean
+	test-flit68 test-retry68 test-rdi test-phy fixtures lint trace clean
 HARNESS := tb/reference_pkg.sv tb/link_harness.svh
 SUITES := capability state arbmux almp
 
-test: fixtures test-codec test-sideband test-phy test-capability test-state test-arbmux test-almp test-link test-flit68 test-rdi
+test: fixtures test-codec test-sideband test-phy test-capability test-state test-arbmux test-almp test-link test-flit68 test-retry68 test-rdi
 fixtures:
 	python3 tools/generate_fixtures.py --check
 
@@ -49,6 +49,15 @@ test-flit68: build/flit68/Vtb_flit68
 	@set -eu; for seed in $(SEEDS); do \
 		$< +SEED=$$seed > build/flit68_seed_$$seed.log 2>&1 || { cat build/flit68_seed_$$seed.log; exit 1; }; \
 		cat build/flit68_seed_$$seed.log; \
+	done
+
+build/retry68/Vtb_retry68: $(RTL) rtl.f $(HARNESS) tb/tb_retry68.sv
+	@mkdir -p build/retry68
+	$(VERILATOR) $(FLAGS) -Itb --top-module tb_retry68 --Mdir build/retry68 -f rtl.f tb/reference_pkg.sv tb/tb_retry68.sv
+test-retry68: build/retry68/Vtb_retry68
+	@set -eu; for seed in $(SEEDS); do \
+		$< +SEED=$$seed > build/retry68_seed_$$seed.log 2>&1 || { cat build/retry68_seed_$$seed.log; exit 1; }; \
+		cat build/retry68_seed_$$seed.log; \
 	done
 
 build/rdi/Vtb_rdi: $(RTL) rtl.f $(HARNESS) tb/tb_rdi.sv
