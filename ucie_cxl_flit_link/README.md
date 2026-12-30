@@ -9,7 +9,7 @@ virtual link state machine (vLSM) per interface, ARB/MUX Link Management Packets
 Retrain, LinkReset, Disabled, LinkError, L1, and L2 flows.
 
 The simulation implements a declared digital subset. It does not implement a
-CXL device, memory execution, cache coherence, retry/replay, an electrical PHY,
+CXL device, memory execution, cache coherence, retry for 256B flits, an electrical PHY,
 or every UCIe/CXL option. The [boundaries](#implemented-boundaries) section
 lists what is and is not claimed.
 
@@ -40,6 +40,7 @@ assertion, or watchdog timeout gives a nonzero exit status.
 | `test-almp` | ALMP-01..12 ALMP generation, reception, and vLSM handling | `build/almp.log` |
 | `test-link` | Original 41 link cases plus E2E-01..08, per seed | `build/link_seed_<seed>.log` |
 | `test-flit68` | F68-01..12 68B flit mode (Format 2), per seed | `build/flit68_seed_<seed>.log` |
+| `test-retry68` | RT-01..14 68B flit retry with damaged beats, per seed | `build/retry68_seed_<seed>.log` |
 | `test-rdi` | RDI-01..26 clock/wake handshakes, link presence, speed and width, shared sideband, PHY messages, per seed | `build/rdi_seed_<seed>.log` |
 
 `make test-link SEEDS=42` runs one seed (default `1 7 42 2026`). `make clean`
@@ -118,7 +119,7 @@ routing are shared with Format 4; only framing differs.
 
 | Wire bytes | Content |
 | --- | --- |
-| 0–1 | Flit Header: PID in byte 0 bits `[7:6]`, Stack 0, no-retry layout (Table 11) |
+| 0–1 | Flit Header: PID in byte 0 bits `[7:6]`, Stack 0, no-retry layout (Table 11), or with sequence number (Table 12) when [Retry](#68b-flit-retry) is on |
 | 2–65 | 64 bytes from the Protocol Layer, one FDI beat, passed through unchanged |
 | 66–67 | CRC over bytes 0–65, zero-extended to 128 bytes, LSB first |
 
@@ -131,7 +132,7 @@ routing are shared with Format 4; only framing differs.
   LinkReset, and Disabled wait for the stream to be closed.
 - **PDS detection.** A header with any two of byte 0 bit 4, byte 1 bit 7, and
   byte 1 bit 6 set is a PDS. The specification's fourth condition needs a
-  sequence number, which exists only with retry.
+  sequence number and is used only with Retry.
 - **False PDS.** Without retry, a flit header corrupted into a PDS would lose data
   silently. The receiver therefore requires the padding and both zero beats to
   be zero and raises `ERR_FRAME` otherwise. This check is an addition to the
@@ -142,6 +143,62 @@ routing are shared with Format 4; only framing differs.
 
 The protocol layer reads the flit size from `fdi_pl_protocol_flitfmt_o`. In this
 mode it supplies no header byte, so the PID comes from the FDI interface used.
+
+## 68B flit retry
+
+With Retry, a damaged flit is sent again instead of ending in LinkError (UCIe 1.0
+Sections 3.2.2 and 3.7). It exists for 68B flits only, at up to 8 GT/s.
+
+**Turning it on.** Set bit 5 (Retry) and bit 1 (68B) of `adapter_caps_i` and leave
+bit 2 (256B) clear, e.g. `0xA2`, on both endpoints. `retry_on_o` shows the result.
+An endpoint that also offers 256B does not advertise Retry. If only one side offers
+it, the link runs without Retry, as before.
+
+**Sender** ([ucie_flit68_retry.sv](rtl/ucie_flit68_retry.sv))
+
+- Every payload flit (CXL.io, cachemem, ALMP) gets a sequence number, 1 to 255 and
+  then 1 again, and is kept in a replay buffer (`RETRY_DEPTH`, 32) until it is Acked.
+  New flits wait while the buffer is full.
+- A Nak, or `REPLAY_TIMEOUT_BEATS` (255) beat times without Ack progress, sends every
+  unacknowledged flit again, oldest first.
+- Headers alternate: a flit after an Ack/Nak header carries its own ("explicit")
+  number. If no payload flit can carry a waiting Ack or Nak, a NOP flit (PID 00) does.
+
+**Receiver**
+
+- Only the next flit in order is passed on. Damage or a gap schedules one Nak;
+  duplicates are dropped and Acked again.
+- The Nak is repeated, at most three times, if no flit arrives in order within a
+  quarter of the replay timeout, because the Nak itself can be lost.
+
+**Finding the alignment again.** 68B flits start four bytes later in each beat, so
+after damage the receiver no longer knows where a flit starts. Every byte stream
+therefore starts at byte 0 with an explicit number. The receiver holds each beat that
+begins like such a flit and accepts it if the CRC over it and the next beat is good.
+
+For a replay the specification lets the sender cut its stream at any beat ("implicit
+PDS"). The receiver supports that, but this sender finishes the current flit and
+closes the stream with a PDS first. A receiver that is still aligned would otherwise
+check the cut flit joined to the new beat, and a 16-bit CRC accepts such a mix once
+in 65,536 times. That was seen in simulation; closing the stream costs a few beats.
+
+**When retry does not help.** `MAX_REPLAYS` (4) replays without progress request a
+Retrain; afterwards everything unacknowledged is sent again. `RETRY_TIMEOUT_CYCLES`
+(8 ms) without any Ack or Nak ends in LinkError with `ERR_TIMEOUT`. PM entry waits
+until every flit is Acked. LinkReset, Disabled, and LinkError empty the replay buffer.
+
+`replay_count_o`, `nak_count_o`, `rx_bad_count_o`, `rx_duplicate_count_o`, and
+`retry_unacked_o` report the activity.
+
+**Choices where UCIe 1.0 refers to PCIe 6.0 or is silent.** These need checking
+against a third-party peer:
+
+- NOP flits use no sequence number and are not replayed.
+- One explicit flit starts a replay; PCIe's count of consecutive explicit flits and
+  its Sequence Number Handshake Phase are not implemented.
+- Timeouts count beat times or clocks, not transmitted flits. The Nak repeat is ours.
+- The receiver realigns on any explicit flit or an all-zero NOP flit, not only on the
+  expected sequence number.
 
 ## FDI and RDI interfaces
 
@@ -239,7 +296,8 @@ exchanges only the RDI LinkError messages, not `TRAINERROR` as well.
 and Retrain; the PHY model drives a reserved code at other times. The adapter:
 
 - Refuses a link above 8 GT/s with `ERR_MODE` before any capability message,
-  because Flit Mode above 8 GT/s requires retry (Section 3.7). The specification
+  because Flit Mode above 8 GT/s requires retry (Section 3.7). The limit also
+  holds with 68B retry, which is tested up to 8 GT/s only. The specification
   makes the PHY responsible for not training that fast, so this is a safeguard.
 - Raises `ERR_PHY` for a reserved code.
 - Forwards both values on FDI.
@@ -263,9 +321,10 @@ followed by `LinkMgmt.Adapter0.Req.Active`/`Rsp.Active` in both directions.
 
 **Advertisement contract.** `adapter_caps_i`/`cxl_caps_i` are the protocol
 layer's desired capabilities. Each endpoint advertises them masked by what this
-RTL implements: Adapter `0x86` (68B Flit Mode, CXL 256B Flit Mode, and Stack 0 Enable), with
+RTL implements: Adapter `0xA6` (68B Flit Mode, CXL 256B Flit Mode, Stack 0 Enable, and
+Retry if 68B is the only format offered), with
 the endpoint's DP/UP role bit added, and CXL `0x16` (CXL.io, CXL.mem, and
-CXL 2.0 capable). Unimplemented options — retry, PCIe flit, streaming,
+CXL 2.0 capable). Unimplemented options — PCIe flit, streaming,
 Formats 5/6, Stack 1, multi-protocol, CXL.cache — are never advertised even if
 requested, so they cannot be selected.
 
@@ -356,12 +415,12 @@ A missing PM response times out.
 | Code | Cause |
 | --- | --- |
 | 0 | None |
-| 1 | CRC mismatch |
+| 1 | CRC mismatch (without Retry) |
 | 2 | Unsupported mainband header, PID, or stack; flit for a closed vLSM |
 | 3 | Sideband parity |
 | 4 | Unsupported or out-of-order sideband message |
-| 5 | Negotiation, Active-entry, or PM timeout |
-| 6 | Incompatible capability selection, or link speed above 8 GT/s without retry |
+| 5 | Negotiation, Active-entry, PM, or Retry timeout |
+| 6 | Incompatible capability selection, or link speed above 8 GT/s |
 | 7 | RX queue overflow |
 | 8 | LinkError requested by the peer PHY |
 | 9 | FDI mid-flit source bubble; nonzero data after a 68B PDS |
@@ -374,8 +433,8 @@ The detecting adapter asserts `lp_linkerror`. Its PHY enters LinkError and sends
 its adapter sees the state on `pl_state_sts`. RDI does not carry the cause, so
 code 8 comes from a separate signal standing for the PHY's "Remote LinkError
 received" log bit. Messages still unsent when a PHY leaves LinkError are
-discarded. There is no retry: corrupted work is lost and accounted, not
-replayed.
+discarded. Without [Retry](#68b-flit-retry), corrupted work is lost and accounted,
+not replayed.
 
 ## Test controls
 
@@ -423,6 +482,7 @@ the RTL.
 | [rtl/ucie_flit_codec.sv](rtl/ucie_flit_codec.sv) | Format 4 per-PID formatting and two-CRC encode/check |
 | [rtl/ucie_flit68_tx.sv](rtl/ucie_flit68_tx.sv), [rtl/ucie_flit68_rx.sv](rtl/ucie_flit68_rx.sv) | Format 2 packer and unpacker: byte shifting, CRC, PDS |
 | [rtl/ucie_adapter_datapath.sv](rtl/ucie_adapter_datapath.sv) | FDI assembly, per-protocol queues, ALMP/WRR arbiter, serializer, RX demultiplexer, flush accounting |
+| [rtl/ucie_flit68_retry.sv](rtl/ucie_flit68_retry.sv) | 68B retry: sequence numbers, Ack/Nak, replay buffer, timers |
 | [rtl/ucie_arbmux.sv](rtl/ucie_arbmux.sv) | vLSMs, ALMP TX/RX, FDI state/handshakes, PM coordination |
 | [rtl/ucie_adapter_ctrl.sv](rtl/ucie_adapter_ctrl.sv) | Capability exchange, Adapter LSM, sideband credits, timers, errors |
 | [rtl/ucie_phy_model.sv](rtl/ucie_phy_model.sv) | Behavioral RDI state machine, PHY message exchange, stall, reaction to a lost link |
@@ -438,6 +498,7 @@ the RTL.
 | [tb/tb_capability.sv](tb/tb_capability.sv), [tb/tb_state.sv](tb/tb_state.sv), [tb/tb_arbmux.sv](tb/tb_arbmux.sv), [tb/tb_almp.sv](tb/tb_almp.sv) | Plan suites CAP, LSM, ARB, ALMP |
 | [tb/tb_cxl_link.sv](tb/tb_cxl_link.sv) | Original link cases and E2E scenarios, seeded |
 | [tb/tb_flit68.sv](tb/tb_flit68.sv) | 68B flit mode unit and link cases, seeded |
+| [tb/tb_retry68.sv](tb/tb_retry68.sv) | 68B retry with damaged beats, seeded |
 | [tb/tb_phy.sv](tb/tb_phy.sv) | Two PHYs with scripted and random adapters |
 | [tb/tb_rdi.sv](tb/tb_rdi.sv) | RDI handshake, speed, and width cases, seeded |
 | [tools/generate_fixtures.py](tools/generate_fixtures.py) | CXL.mem, CXL.io, ALMP, and 68B fixtures with independent decoders |
@@ -461,13 +522,13 @@ on any difference.
 
 ## Implemented boundaries
 
-Tested profile: UCIe 1.0 Format 4 (CXL 256B) and Format 2 (CXL 68B), CRC on, retry off, Stack 0,
+Tested profile: UCIe 1.0 Format 4 (CXL 256B) and Format 2 (CXL 68B), CRC on, retry off or (68B only) on, Stack 0,
 CXL.io + CXL.cachemem (CXL.mem traffic), DP at A and UP at B, common clock,
 behavioral PHY.
 
 Not implemented or claimed:
 
-- Retry, ACK/NAK, replay. Without retry, the UCIe specification does not permit
+- Retry for 256B flits, and any speed above 8 GT/s. Without retry, the UCIe specification does not permit
   non-raw operation above 8 GT/s; this model has no physical line rate.
 - CXL 68B-Enhanced Flit Mode (Format 7) and PCIe non-Flit Mode, which also use
   68B framing. They are never advertised.

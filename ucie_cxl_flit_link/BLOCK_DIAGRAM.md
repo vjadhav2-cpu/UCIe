@@ -157,6 +157,18 @@ four-beat serializer and assembler:
 Each 68B flit is one FDI beat and uses the low 64 bytes of a queue entry. Each
 block contains one `ucie_crc_gen`.
 
+With Retry negotiated, `u_retry` sits between the arbiter and the packer, and
+behind the unpacker:
+
+```text
+  arbiter --new flit--> u_retry : ucie_flit68_retry --flit + header--> u_tx68
+                        | sequence number, replay buffer (32 flits)
+                        | order: replay, then new flit, then NOP with Ack/Nak
+                        | Nak or timeout: close the stream, then replay from byte 0
+                        ^
+  u_rx68 --good flits / damage--+--next in order only--> PID demultiplexer
+```
+
 ## 3. Inside one adapter: control
 
 ```text
@@ -259,6 +271,7 @@ ucie_cxl_flit_link_top
     |   |   +-- u_tx0, u_tx1, u_rx0, u_rx1 : ucie_crc_gen
     |   +-- u_tx68   : ucie_flit68_tx  (u_crc : ucie_crc_gen)
     |   +-- u_rx68   : ucie_flit68_rx  (u_crc : ucie_crc_gen)
+    |   +-- u_retry  : ucie_flit68_retry
     |   +-- gen_rx[0].u_rxq : ucie_sync_fifo  (CXL.io RX, 2048 bits x 4)
     |   +-- gen_rx[1].u_rxq : ucie_sync_fifo  (cachemem RX, 2048 bits x 4)
     +-- u_phy        : ucie_phy_model
@@ -275,7 +288,7 @@ two sideband RX) and
 twelve CRC generators: eight in the two Format 4 codecs and four in the 68B
 packers and unpackers. `ucie_flit_pkg.sv` is a
 package of shared types and functions. The link-level testbenches
-(`tb_capability`, `tb_state`, `tb_arbmux`, `tb_almp`, `tb_cxl_link`, `tb_flit68`, `tb_rdi`) include
+(`tb_capability`, `tb_state`, `tb_arbmux`, `tb_almp`, `tb_cxl_link`, `tb_flit68`, `tb_retry68`, `tb_rdi`) include
 `tb/link_harness.svh`, which instantiates the top as `dut`.
 
 ## RTL navigation
@@ -288,6 +301,7 @@ package of shared types and functions. The link-level testbenches
 | Capability exchange, Adapter LSM, errors | [ucie_adapter_ctrl.sv](rtl/ucie_adapter_ctrl.sv) |
 | Formatting and CRC checks | [ucie_flit_codec.sv](rtl/ucie_flit_codec.sv) |
 | 68B packer and unpacker | [ucie_flit68_tx.sv](rtl/ucie_flit68_tx.sv), [ucie_flit68_rx.sv](rtl/ucie_flit68_rx.sv) |
+| 68B retry engine | [ucie_flit68_retry.sv](rtl/ucie_flit68_retry.sv) |
 | CRC calculation | [ucie_crc_gen.sv](rtl/ucie_crc_gen.sv) |
 | FIFO implementation, reused for all twelve queues | [ucie_sync_fifo.v](rtl/ucie_sync_fifo.v) |
 | PHY model: RDI states, training | [ucie_phy_model.sv](rtl/ucie_phy_model.sv), [ucie_phy_ltsm.sv](rtl/ucie_phy_ltsm.sv) |

@@ -1,7 +1,9 @@
 # Adapter capability and CXL link management test plan
 
 Status: proposed verification plan, 2026-12-07. No RTL, testbench, or build changes
-are part of this document. Retry and replay remain deferred.
+are part of this document. Retry and replay remain deferred in this plan; retry for
+68B flits was added later and has its own suite, RT-01..14 (see
+[TEST_RESULTS.md](TEST_RESULTS.md#68b-flit-retry)).
 
 The next milestone verifies capability negotiation, coordinated link states and
 recovery, and CXL ARB/MUX with ARB/MUX Link Management Packets (ALMPs). Success

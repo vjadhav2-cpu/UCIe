@@ -17,7 +17,11 @@ module ucie_cxl_flit_link_top #(
     parameter int LOSS_CYCLES=16,
     parameter int LINKERROR_CYCLES=800000,    // 8 ms minimum residency
     parameter int PHY_PMNAK_CYCLES=100,       // 1 us
-    parameter int PHY_TIMEOUT_CYCLES=800000   // 8 ms without a PHY response
+    parameter int PHY_TIMEOUT_CYCLES=800000,  // 8 ms without a PHY response
+    parameter int RETRY_DEPTH=32,             // 68B flits kept for a replay
+    parameter int REPLAY_TIMEOUT_BEATS=255,   // beat times without Ack progress
+    parameter int MAX_REPLAYS=4,              // replays without progress before Retrain
+    parameter int RETRY_TIMEOUT_CYCLES=800000 // 8 ms without any Ack or Nak
 ) (
     input logic clk,rst_n,
     input logic [1:0][1:0][511:0] fdi_lp_data_i,
@@ -54,6 +58,10 @@ module ucie_cxl_flit_link_top #(
     output logic [1:0][1:0][31:0] tx_partial_count_o,
     output logic [1:0][31:0] almp_tx_count_o,almp_rx_count_o,almp_discard_count_o,
     output logic [1:0][31:0] nop_count_o,rx_partial_count_o,
+    output logic [1:0] retry_on_o,                       // Retry negotiated (68B only)
+    output logic [1:0][7:0] retry_unacked_o,
+    output logic [1:0][31:0] replay_count_o,nak_count_o, // correctable error statistics
+    output logic [1:0][31:0] rx_bad_count_o,rx_duplicate_count_o,
     output logic [1:0][1:0][1:0] tx_collect_o,
     output logic [1:0][1:0] rx_collect_o,
     output logic [1:0][1:0] sb_credits_o,
@@ -81,7 +89,7 @@ module ucie_cxl_flit_link_top #(
     for (genvar e=0;e<2;e++) begin : gen_endpoint
         logic [3:0] upper_req;
         logic tx_block,mb_tx_open,mb_rx_open,abort,negotiated,almp_tx_valid,almp_tx_taken;
-        logic almp_rx_valid,mb_tx_idle,flit68;
+        logic almp_rx_valid,mb_tx_idle,flit68,retry,retry_retrain;
         logic [3:0] format_q;
         logic [2:0] speedmode,lnk_cfg;
         assign fdi_pl_speedmode_o[e]={2{speedmode}};
@@ -92,6 +100,8 @@ module ucie_cxl_flit_link_top #(
         assign error_o[e]=error_code[e];
         assign first_error_o[e]=first_code[e];
         assign flit68=flit68_selected(fin_adapter_o[e]);
+        assign retry=retry_selected(fin_adapter_o[e]);
+        assign retry_on_o[e]=retry;
         for (genvar p=0;p<2;p++) begin : gen_fmt
             assign fdi_pl_protocol_flitfmt_o[e][p]=!fdi_pl_protocol_vld_o[e][p] ? 4'd0 :
                 format_q;
@@ -117,7 +127,7 @@ module ucie_cxl_flit_link_top #(
             .speedmode_o(speedmode),.lnk_cfg_o(lnk_cfg),
             .rdi_linkerror_o(rdi_linkerror[e]),.upper_req_i(upper_req),
             .upper_fault_i(am_fault[e]),.datapath_fault_i(dp_fault[e]),
-            .retrain_req_i(retrain_req_i[e]),.error_clear_i(error_clear_i[e]),
+            .retrain_req_i(retrain_req_i[e] || retry_retrain),.error_clear_i(error_clear_i[e]),
             .tx_boundary_i(tx_boundary),.mb_tx_idle_i(mb_tx_idle),
             .tx_block_o(tx_block),.mb_tx_open_o(mb_tx_open),.mb_rx_open_o(mb_rx_open),
             .abort_o(abort),.negotiated_o(negotiated),.adapter_state_o(adapter_state_o[e]),
@@ -149,8 +159,15 @@ module ucie_cxl_flit_link_top #(
             .tx_boundary_i(tx_boundary),.tx_empty_i(tx_empty),.rx_empty_i(rx_empty),
             .pm_phase_o(pm_phase)
         );
-        ucie_adapter_datapath #(.FIFO_DEPTH(FIFO_DEPTH)) u_data (
-            .clk(clk),.rst_n(rst_n),.flit68_i(flit68),.tx_open_i(tx_open),.tx_eligible_i(tx_eligible),
+        ucie_adapter_datapath #(.FIFO_DEPTH(FIFO_DEPTH),.RETRY_DEPTH(RETRY_DEPTH),
+            .REPLAY_TIMEOUT_BEATS(REPLAY_TIMEOUT_BEATS),.MAX_REPLAYS(MAX_REPLAYS),
+            .RETRY_TIMEOUT_CYCLES(RETRY_TIMEOUT_CYCLES)) u_data (
+            .clk(clk),.rst_n(rst_n),.flit68_i(flit68),.retry_i(retry),
+            .beat_shift_i(beat_shift(speedmode,lnk_cfg)),
+            .retrain_req_o(retry_retrain),.unacked_o(retry_unacked_o[e]),
+            .replay_count_o(replay_count_o[e]),.nak_count_o(nak_count_o[e]),
+            .bad_count_o(rx_bad_count_o[e]),.duplicate_count_o(rx_duplicate_count_o[e]),
+            .tx_open_i(tx_open),.tx_eligible_i(tx_eligible),
             .rx_open_i(rx_open),.discard_i(discard),.mb_tx_open_i(mb_tx_open),.abort_i(abort),
             .almp_rx_mode_i(almp_rx_mode),.weight_i(arb_weight_i[e]),
             .almp_tx_valid_i(almp_tx_valid),.almp_tx_bytes_i(almp_tx_bytes),

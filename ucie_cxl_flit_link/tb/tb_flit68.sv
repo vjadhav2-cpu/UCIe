@@ -14,9 +14,11 @@ logic [1:0] u_pid=0,r_pid;
 logic [511:0] u_pay='0,u_data,r_in='0,r_pay;
 logic r_valid=0,r_flit,r_crc,r_hdr,r_frame,r_part;
 ucie_flit68_tx u_tx(.clk(clk),.rst_n(u_rst),.clear_i(1'b0),.flit_valid_i(u_fv),.pid_i(u_pid),
+    .retry_i(1'b0),.header_i('0),.pds_header_i('0),.open_o(),
     .payload_i(u_pay),.accept_i(u_valid && u_ready),.can_start_o(u_start),.valid_o(u_valid),
     .data_o(u_data),.tail_pending_o(u_tail),.tail_done_o(u_done),.idle_o(u_idle));
 ucie_flit68_rx u_rx(.clk(clk),.rst_n(u_rst),.clear_i(u_clear),.valid_i(r_valid),.data_i(r_in),
+    .retry_i(1'b0),.next_seq_i('0),.next_known_i(1'b0),.header_o(),.bad_o(),
     .flit_o(r_flit),.pid_o(r_pid),.payload_o(r_pay),.crc_ok_o(r_crc),.header_ok_o(r_hdr),
     .frame_err_o(r_frame),.partial_o(r_part));
 logic [543:0] gold[1024];
