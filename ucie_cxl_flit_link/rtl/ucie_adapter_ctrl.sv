@@ -519,13 +519,20 @@ module ucie_adapter_ctrl #(
                 if (!a_stall) peer_rsp<=1;
             end else if (a_req && info==0 && (subcode==SC_LINKRESET || subcode==SC_DISABLE)) begin
                 send_after_down(subcode); enter_down(subcode==SC_DISABLE);
+            end else if (IS_DP && a_req && info==0 && (subcode==SC_L1 || subcode==SC_L2) &&
+                         rsp_done && !dp_pm_pend) begin
+                // The UP is Active since our response and can ask for PM one clock
+                // behind its own response: answer from RUN.
+                dp_pm_pend<=1; dp_pm_kind<=subcode==SC_L2 ? ST_L2 : ST_L1;
             end else if (reentry && a_rsp && subcode inside {SC_L1,SC_L2,SC_PMNAK}) begin end
             else fail(ERR_SB_PROTOCOL);
         end
         if (!tx_pending) begin
             if (peer_req && !rsp_issued) begin
                 send_packet(0,4,SC_ACTIVE,0); rsp_issued<=1;
-            end else if ((reentry || upper_req_i==ST_ACTIVE) && !req_issued) begin
+            // LinkReset and Disabled go down from Active: finish the entry first,
+            // as the peer is waiting for it.
+            end else if ((reentry || upper_req_i==ST_ACTIVE || down_req) && !req_issued) begin
                 send_packet(0,3,SC_ACTIVE,0); req_issued<=1;
             end
         end
