@@ -117,7 +117,7 @@ The checked-in reports record the following completed regressions. The commands 
 | Project | Recorded validation | Report |
 | --- | --- | --- |
 | Raw link | 4 FIFO cases and 14 link cases for each of four seeds; 60 case executions, plus lint and a separate waveform run. | [Results — December 1, 2026](ucie_raw_link/TEST_RESULTS.md) |
-| CXL flit link | Codec, sideband, capability, link-state, arbitration, and ALMP suites, plus PHY, link, 68B, and RDI suites for each of four seeds; 4,118 case executions, plus fixture verification, lint, and a separate waveform run. | [Results — December 20, 2026](ucie_cxl_flit_link/TEST_RESULTS.md) |
+| CXL flit link | Codec, sideband, capability, link-state, arbitration, and ALMP suites, plus PHY, link, 68B, and RDI suites for each of four seeds; 4,171 case executions, plus fixture verification, lint, and a separate waveform run. | [Results — December 30, 2026](ucie_cxl_flit_link/TEST_RESULTS.md) |
 
 Tests use assertions and scoreboards to compare accepted traffic against received data. CXL negative tests also check CRC failures, sideband parity, unsupported messages, startup timeouts, PHY loss, and reset at partial-flit boundaries.
 

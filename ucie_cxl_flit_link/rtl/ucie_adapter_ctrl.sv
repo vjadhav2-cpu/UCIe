@@ -297,7 +297,10 @@ module ucie_adapter_ctrl #(
                 begin
                 case (rdi_state_sts_i)
                     ST_ACTIVE: run_phase();
-                    ST_RETRAIN: begin
+                    // A LinkReset/Disabled request already sent still stands: enter
+                    // as from Retrain, or its response would find RETRAIN.
+                    ST_RETRAIN: if (phase inside {LR_REQ,DIS_REQ}) enter_down(phase==DIS_REQ);
+                    else begin
                         phase<=RETRAIN; from_pm<=0; retrain_pend<=0; dp_pm_pend<=0;
                     end
                     ST_LINKRESET: enter_down(0);
@@ -320,11 +323,13 @@ module ucie_adapter_ctrl #(
                     end
                     RETRAIN: begin
                         nop_cycle<=0;
+                        // First, so that LinkReset/Disabled or a fault handled in
+                        // the same clock wins over the return to Active.
+                        if (rdi_active && !nop_cycle) begin_entry(1);
                         if (sb_valid_i) down_or_latch();
                         else if (down_req && !tx_pending) request_down_direct();
                         case (rdi_state_sts_i)
-                            ST_ACTIVE: if (!nop_cycle) begin_entry(1);
-                            ST_RETRAIN: ;
+                            ST_ACTIVE,ST_RETRAIN: ;
                             ST_LINKRESET: enter_down(0);
                             ST_DISABLED: enter_down(1);
                             default: fail(ERR_PHY);
@@ -333,6 +338,11 @@ module ucie_adapter_ctrl #(
                     PM_STATE: begin
                         // Nothing else is processed until the RDI resolved the PM
                         // request; the peer's LinkReset/Disabled waits as well.
+                        // Retrain instead of PM needs NOP->Active, as from Active. It
+                        // comes first for the same reason as in RETRAIN.
+                        if (rdi_state_sts_i==ST_RETRAIN) begin
+                            phase<=RETRAIN; from_pm<=pm_seen; nop_cycle<=!pm_seen;
+                        end
                         if (sb_valid_i) down_or_latch();
                         else if (pm_resolved && remote_down && !tx_pending) begin
                             send_after_down(remote_down_dis ? SC_DISABLE : SC_LINKRESET);
@@ -347,10 +357,8 @@ module ucie_adapter_ctrl #(
                         end
                         case (rdi_state_sts_i)
                             ST_L1,ST_L2: pm_seen<=1;
-                            ST_ACTIVE: ;
+                            ST_ACTIVE,ST_RETRAIN: ;
                             ST_PMNAK: begin pm_nak<=1; aux<=0; end
-                            // Retrain instead of PM needs NOP->Active, as from Active.
-                            ST_RETRAIN: begin phase<=RETRAIN; from_pm<=pm_seen; nop_cycle<=!pm_seen; end
                             ST_RESET: if (pm_kind==ST_L2) restart(); else fail(ERR_PHY);
                             ST_LINKRESET: enter_down(0);
                             ST_DISABLED: enter_down(1);
@@ -359,6 +367,9 @@ module ucie_adapter_ctrl #(
                     end
                     ACTIVE_ENTRY: active_entry();
                     LINKRESET,DISABLED: begin
+                        // The peer's Disabled can overtake this LinkReset: follow, or
+                        // the RDI would never be asked to leave Disabled.
+                        if (rdi_state_sts_i==ST_DISABLED) phase<=DISABLED;
                         // Late responses/duplicate requests are ignored here.
                         if (sb_valid_i) begin
                             if (a_req || a_rsp) begin
@@ -508,13 +519,20 @@ module ucie_adapter_ctrl #(
                 if (!a_stall) peer_rsp<=1;
             end else if (a_req && info==0 && (subcode==SC_LINKRESET || subcode==SC_DISABLE)) begin
                 send_after_down(subcode); enter_down(subcode==SC_DISABLE);
+            end else if (IS_DP && a_req && info==0 && (subcode==SC_L1 || subcode==SC_L2) &&
+                         rsp_done && !dp_pm_pend) begin
+                // The UP is Active since our response and can ask for PM one clock
+                // behind its own response: answer from RUN.
+                dp_pm_pend<=1; dp_pm_kind<=subcode==SC_L2 ? ST_L2 : ST_L1;
             end else if (reentry && a_rsp && subcode inside {SC_L1,SC_L2,SC_PMNAK}) begin end
             else fail(ERR_SB_PROTOCOL);
         end
         if (!tx_pending) begin
             if (peer_req && !rsp_issued) begin
                 send_packet(0,4,SC_ACTIVE,0); rsp_issued<=1;
-            end else if ((reentry || upper_req_i==ST_ACTIVE) && !req_issued) begin
+            // LinkReset and Disabled go down from Active: finish the entry first,
+            // as the peer is waiting for it.
+            end else if ((reentry || upper_req_i==ST_ACTIVE || down_req) && !req_issued) begin
                 send_packet(0,3,SC_ACTIVE,0); req_issued<=1;
             end
         end

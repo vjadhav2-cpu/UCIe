@@ -213,7 +213,11 @@ module ucie_arbmux #(
                             if (vst[p]==ST_L2 || vst[p]==ST_LINKERROR) fault_q<=ERR_ALMP;
                             else rx_req[p]<=1;
                         end else if (a_req && a_req_pm) begin
-                            if (!IS_DP || vst[p]!=ST_ACTIVE || pm[p]!=PM_IDLE)
+                            // Status{Active} already sent lets the UP go Active and ask
+                            // for PM while this side still waits for its protocol.
+                            if (IS_DP && vst[p] inside {ST_RESET,ST_RETRAIN} && rx_on[p])
+                                sts_pmnak_pend[p]<=1;
+                            else if (!IS_DP || vst[p]!=ST_ACTIVE || pm[p]!=PM_IDLE)
                                 fault_q<=ERR_ALMP;
                             else begin
                                 pm[p]<=PM_DECIDE; pm_kind[p]<=a_req_kind; pm_timer[p]<=0;

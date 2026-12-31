@@ -211,6 +211,13 @@ initial begin
         tick(4);
         inject_mb(1,ref_almp_flit(0,ST_ACTIVE,4'h1));
         expect_error(1,ERR_ALMP); pass_case();
+        // Before its Status{Active} the DP has not let the UP go Active.
+        start_case("ALMP-07_PM_request_before_status_in_Reset",0);
+        goal[0][P_IO]=ST_NOP;
+        `WAIT_UNTIL(negotiated_o==2'b11 && mainband_open_o==2'b11, 600, "Adapter Active")
+        tick(4);
+        inject_mb(0,ref_almp_flit(1,ST_L1,4'h1));
+        expect_error(0,ERR_ALMP); pass_case();
     end
     // ---------------- ALMP-08 PM status flows ---------------------------------------
     begin
@@ -238,6 +245,25 @@ initial begin
             else $fatal(1,"ALMP-08 PMNAK sequence");
         goal[1][P_IO]=ST_ACTIVE;
         queue_flits(1,P_IO,8);
+        finish_good();
+    end
+    // The DP sent Status{Active}, so the UP is Active and may ask for PM, but the
+    // DP's own protocol layer withdrew its request: PMNAK, not an error.
+    for (int f=0;f<2;f++) for (int p=0;p<2;p++) begin
+        automatic logic [3:0] t=4'(p+1);
+        start_case($sformatf("ALMP-08_PMNAK_before_DP_Active_%0dB_vLSM_%0d",f!=0 ? 68 : 256,t),0);
+        if (f!=0) adapter_caps_i='{default:64'h82};
+        rx_sts_delay[1][p]=30;                         // the UP's Status{Active} comes late
+        `WAIT_UNTIL(count_almp(0,0,ST_ACTIVE,t)>0, 1000, "Status{Active} from the DP")
+        // Clearing nop_done makes the protocol layer show NOP while it stays awake.
+        for (int i=0;i<400 && count_almp(0,0,4'h2,t)==0 && error_o==0;i++) begin
+            nop_done[0][p]=0; tick();
+            if (fdi_pl_state_sts_o[1][p]==ST_ACTIVE) goal[1][p]=ST_L1;
+        end
+        assert(count_almp(0,0,4'h2,t)>0 && error_o==0 && count_almp(1,1,ST_L1,t)>0 && fdi_pl_state_sts_o[0][p]==ST_RESET)
+            else $fatal(1,"ALMP-08 PM request before DP Active: %0d/%0d",error_o[0],error_o[1]);
+        set_goals(ST_ACTIVE); bring_up(1,4000);
+        for (int e=0;e<2;e++) for (int q=0;q<2;q++) queue_flits(e,q,4);
         finish_good();
     end
     // ---------------- ALMP-09 corrupted / stopped ALMP ---------------------------------

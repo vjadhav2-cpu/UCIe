@@ -70,6 +70,47 @@ task automatic do_pm(input logic [3:0] kind,input int waker);
     set_goals(ST_ACTIVE);
     bring_up(1,6000);
 endtask
+// LinkReset or Disabled from endpoint e, d clocks after a Retrain request (mode 0)
+// or an L1 wake (mode 1) at endpoint rt, each from a fresh start. Mode 2 asks d or
+// 70+d clocks after reset instead. If crossed, the other endpoint asks for Disabled
+// in the same clock, which must win. hold[x] stops the adapter messages of endpoint x
+// for so many clocks from then on.
+task automatic sweep_down(input bit f68,input int mode,input int e,input logic [3:0] g,
+                          input bit crossed=0,input int hold[2]='{0,0},input int first=0);
+    automatic logic [3:0] last=crossed ? ST_DISABLED : g;
+    automatic string name={"LSM-08_",sname(g)};
+    if (crossed) name={name,"_vs_Disabled"};
+    case (mode)
+        0: name={name,"_sweep_Retrain"};
+        1: name={name,"_sweep_L1_exit"};
+        default: name={name,"_sweep_startup"};
+    endcase
+    for (int x=0;x<2;x++) if (hold[x]!=0) name=$sformatf("%s_%s_held_%0d",name,x!=0?"B":"A",hold[x]);
+    name=$sformatf("%s_%0dB_from_%s",name,f68 ? 68 : 256,e!=0?"B":"A");
+    for (int rt=0;rt<2;rt++) for (int d=first;d<first+70;d++) begin
+        start_case($sformatf("%s_rt%0d_d%0d",name,rt,d),0);
+        if (f68) adapter_caps_i='{default:64'h82};
+        if (mode==2) tick(70*rt); else bring_up();
+        if (mode==1) begin
+            set_goals(ST_L1);
+            `WAIT_UNTIL(rdi_state_o[0]==ST_L1 && rdi_state_o[1]==ST_L1, 8000, "L1")
+            for (int p=0;p<2;p++) goal[rt][p]=ST_ACTIVE;
+        end else if (mode==0) begin retrain_req_i[rt]=1; tick(); retrain_req_i=0; end
+        tick(d);
+        clear_seen(); goal[e][P_IO]=g;
+        if (crossed) goal[1-e][P_IO]=ST_DISABLED;
+        for (int i=0;i<hold[0] || i<hold[1];i++) begin sb_allow_i={i>=hold[1],i>=hold[0]}; tick(); end
+        sb_allow_i=3;
+        `WAIT_UNTIL((seen_a[0][last] && seen_a[1][last] && seen_r[0][last] && seen_r[1][last]) || error_o!=0, 1500, "destructive state")
+        tick(12);
+        assert(error_o==0) else $fatal(1,"%s: error A=%0d B=%0d",case_name,error_o[0],error_o[1]);
+        reconcile(0);
+        set_goals(ST_ACTIVE); bring_up(1,4000);
+        traffic_all(2); close_boundary("sweep");
+        assert(error_o==0 && all_active()) else $fatal(1,"%s: no recovery",case_name);
+    end
+    case_name=name; pass_case("140 timings");
+endtask
 
 initial begin
     rng=32'h2026;
@@ -223,6 +264,17 @@ initial begin
         snapshot_counters(); clear_seen();
         `WAIT_UNTIL(seen_a[0][ST_LINKRESET] && seen_a[1][ST_LINKRESET], 3000, "LinkReset over PM")
         tick(12); reconcile(0); set_goals(ST_ACTIVE); bring_up(1,4000); traffic_all(4); finish_good();
+    end
+    for (int f=0;f<2;f++) for (int m=0;m<2;m++) for (int e=0;e<2;e++) begin
+        sweep_down(f!=0,m,e,ST_LINKRESET);
+        sweep_down(f!=0,m,e,ST_DISABLED);
+        sweep_down(f!=0,m,e,ST_LINKRESET,1);
+    end
+    // The UP can already ask for L1 again while its DP waits for a held message.
+    for (int f=0;f<2;f++) for (int e=0;e<2;e++) for (int k=0;k<2;k++) begin
+        sweep_down(f!=0,1,e,k!=0 ? ST_DISABLED : ST_LINKRESET,0,'{12,0},40);
+        sweep_down(f!=0,1,e,k!=0 ? ST_DISABLED : ST_LINKRESET,0,'{0,30},40);
+        sweep_down(f!=0,2,e,k!=0 ? ST_DISABLED : ST_LINKRESET);
     end
     // ---------------- LSM-09 delayed/dropped/contradicting responses ------------
     for (int e=0;e<2;e++) for (int p=0;p<2;p++) begin
