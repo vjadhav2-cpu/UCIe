@@ -314,8 +314,8 @@ enabled vLSM requests PM) > Active.
 | --- | --- |
 | Startup | PHY ready, capability exchange, Adapter Active, then per-vLSM ALMP handshake (Req.Active/Status.Active each way). The UP waits for the DP's first ALMP. CXL.cachemem cannot go Active before CXL.io. |
 | Retrain | Requested by `retrain_req_i` (adapter) or `phy_retrain_i` (PHY). Mainband pauses at a flit boundary; queued and in-flight work is preserved and resumes. vLSMs report Retrain and return to Active without renegotiation. |
-| L1 / L2 | UP initiates per vLSM after FDI stall/drain; DP accepts or answers PMNAK after its window if it still has work. When every enabled vLSM is in PM, the adapters agree PM over sideband (Adapter PMNAK possible). Wake from L1 retrains; L2 exits through Reset and fresh negotiation. New work aborts a pending PM request. |
-| LinkReset / Disabled | Requested by either side's protocol layer. Queues flush; every flushed flit is counted in `tx_flush_count_o` (sender) or `rx_flush_count_o` (receiver). Exit to Reset only after both queues are empty and the protocol requests NOP; a new negotiation follows, possibly with a different profile. Disabled holds until all protocol requests are NOP. |
+| L1 / L2 | UP initiates per vLSM after FDI stall/drain; DP accepts or answers PMNAK after its window if it still has work, or at once if its own vLSM is not Active yet. When every enabled vLSM is in PM, the adapters agree PM over sideband (Adapter PMNAK possible). Wake from L1 retrains; L2 exits through Reset and fresh negotiation. A vLSM that wakes while the Adapter is still Active does so on its own, from L1 through Retrain and from L2 through Reset, and the other vLSM keeps running. New work aborts a pending PM request. |
+| LinkReset / Disabled | Requested by either side's protocol layer; during startup the adapters first reach Active. Queues flush; every flushed flit is counted in `tx_flush_count_o` (sender) or `rx_flush_count_o` (receiver). Exit to Reset only after both queues are empty and the protocol requests NOP; a new negotiation follows, possibly with a different profile. Disabled holds until all protocol requests are NOP. |
 | LinkError | Entered on any detected error or remote `LinkMgmt.RDI.Req.LinkError`. Traffic stops; queues flush. Exit needs `error_clear_i` and the PHY's minimum LinkError residency, then Reset and fresh negotiation. |
 | PHY loss | Disabling a PHY mid-traffic is an abrupt fault: work that finished on the wire but was not received is reported as uncertain (≤ wire-complete − received), never duplicated. |
 
@@ -344,7 +344,8 @@ CXL.io before cachemem.
 
 **ALMP receive rules.** `ERR_ALMP` for: unknown message type, reserved/L0p
 messages, invalid target or a target that was not negotiated, request states
-other than Active/L1/L2, PM requests sent to the UP, PM status without an
+other than Active/L1/L2, PM requests sent to the UP or before the DP's
+Status.Active, PM status without an
 outstanding request, PMNAK without a request, and unsolicited status. A repeated
 Req.Active is answered again; a duplicate Status.Active while Active is ignored.
 A missing PM response times out.

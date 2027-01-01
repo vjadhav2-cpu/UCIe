@@ -1,6 +1,6 @@
 # Test results
 
-Validation date: 2026-12-20. Simulator: Verilator 5.055 devel, `--assert`
+Validation date: 2027-01-01. Simulator: Verilator 5.054, `--assert`
 enabled, fatal-on-warning retained. Plan: [ADAPTER_TEST_PLAN.md](ADAPTER_TEST_PLAN.md).
 
 **Tested digital profile:** UCIe 1.0 Standard 256-byte Format 4 (CXL 256B) and
@@ -21,9 +21,9 @@ LinkError residency similarly reduced).
 | Shared sideband unit suite | 7 cases passed. |
 | PHY suite (PHY-01..17), seeds 1, 7, 42, 2026 | 691 cases passed per seed. |
 | Capability suite (CAP-01..16) | 92 cases passed: 21 peer profiles accepted, 33 rejected, plus FinCap/message/timeout/reset cases. |
-| State suite (LSM-01..15) | 59 cases passed. |
+| State suite (LSM-01..15) | 133 cases passed. |
 | Arbitration suite (ARB-01..11) | 43 cases passed. |
-| ALMP suite (ALMP-01..12) | 34 cases passed. |
+| ALMP suite (ALMP-01..12) | 39 cases passed. |
 | Link suite, seeds 1, 7, 42, 2026 | 49 cases passed per seed (41 original + E2E-01..08). |
 | 68B suite (F68-01..12), seeds 1, 7, 42, 2026 | 95 cases passed per seed. |
 | RDI suite (RDI-01..27), seeds 1, 7, 42, 2026 | 134 cases passed per seed. |
@@ -31,8 +31,8 @@ LinkError residency similarly reduced).
 | Waveform run (`make trace`, link seed 1) | 49 cases passed; `build/cxl_flit_link.vcd` generated. |
 | Reused FIFO and CRC generator | Byte-for-byte identical to the original repository files. |
 
-`make test` completed with exit status 0 with **4,118
-passing case executions** (7 + 7 + 92 + 59 + 43 + 34 + 4 × 691 + 4 × 49 + 4 × 95 + 4 × 134). No assertion
+`make test` completed with exit status 0 with **4,197
+passing case executions** (7 + 7 + 92 + 133 + 43 + 39 + 4 × 691 + 4 × 49 + 4 × 95 + 4 × 134). No assertion
 failed and no watchdog expired.
 
 ## Plan traceability
@@ -58,10 +58,10 @@ failed and no watchdog expired.
 | LSM-04 | 8 `LSM-04_PHY_loss_{TX,RX}_beat_0..3` | Abrupt loss at each beat; uncertain work bounded. |
 | LSM-05, LSM-06 | 8 cases | LinkReset idle/traffic/partial FDI flit and Disabled hold/exit from each side; exact flush accounting. |
 | LSM-07 | 5 cases | LinkError from protocol, remote, in negotiation, L1, Retrain. |
-| LSM-08 | 5 cases | Concurrent LinkReset/Disabled/LinkError/Retrain/PM requests. |
+| LSM-08 | 53 cases | Concurrent LinkReset/Disabled/LinkError/Retrain/PM requests. 48 of them are sweeps, see [below](#linkreset-and-disabled-at-every-clock). |
 | LSM-09 | 7 cases | `rx_active_sts` held low per protocol and endpoint; LinkReset request dropped or delayed; contradicting response. |
 | LSM-10 | 2 cases | No stale capability or Active-entry message across PHY reset. |
-| LSM-11, LSM-12 | 7 cases | L1 wake from A, B, both; L2 and Reset exit; vLSM PMNAK with DP traffic; PM aborted by new work; Adapter PMNAK. |
+| LSM-11, LSM-12 | 33 cases | L1 wake from A, B, both; L2 and Reset exit; CXL.io in L2 and back while cachemem keeps running; 24 wake sweeps, see [below](#wake-from-l1-and-l2-at-every-clock); vLSM PMNAK with DP traffic; PM aborted by new work; Adapter PMNAK. |
 | LSM-13 | `LSM-13_repeated_transitions` | 10 iterations each of Retrain, LinkReset, and PM per initiator (A, B) and of Disabled per initiator. |
 | LSM-14 | 4 `LSM-14_crc_error_*` | CRC error per direction and protocol, then recovery. |
 | LSM-15 | 2 cases | Slow clock acknowledgment at startup; wake withheld in L1. |
@@ -78,8 +78,8 @@ failed and no watchdog expired.
 | ALMP-02, -03 | 2 cases | Initial exchange; delayed protocol and responses. |
 | ALMP-04 | 4 cases | ALMP stalled at each beat. |
 | ALMP-05, -06 | 2 cases | ALMPs interleaved with data; simultaneous wakes. |
-| ALMP-07 | 14 cases | Duplicate, misdirected, reserved, L0p, invalid state/target ALMPs. |
-| ALMP-08 | 3 cases | L1 and L2 accept sequences; PMNAK gates then resumes. |
+| ALMP-07 | 15 cases | Duplicate, misdirected, reserved, L0p, invalid state/target ALMPs; a PM request before the DP's Status{Active}. |
+| ALMP-08 | 7 cases | L1 and L2 accept sequences; PMNAK gates then resumes; PMNAK from a DP vLSM that is not Active yet, per vLSM and format. |
 | ALMP-09 | 2 cases | Corrupted first ALMP (CRC, no retry) and recovery; stopped PM status times out. |
 | ALMP-10 | 3 cases | Retrain during exchange; LinkReset discards pending exchange; reset with ALMP in flight. |
 | ALMP-11 | `ALMP-11_wake_under_saturation` | cachemem wake completed in 28 cycles under saturated CXL.io. |
@@ -94,6 +94,34 @@ windows): weights 1:1 → 96/95, max wait 1/1; 2:1 → 96/47, max wait 1/2;
 1:3 → 32/96; 4:4 → 96/92, max wait 4/4; 0:0 (treated as 1:1) → 96/95;
 15:1 → 96/6, cachemem max wait 15 flits; 0:5 → 20/96; 7:2 → 96/26. Every wait
 was within `weight[other]`.
+
+### LinkReset and Disabled at every clock
+
+Each `LSM-08_*_sweep_*` case runs 140 timings, each from a fresh start, for one format
+and one requester. Every timing must reach the requested state (Disabled when the two
+cross) on both sides without an error, then bring the link up again and pass traffic.
+
+| Cases | Requests | Timing |
+| --- | --- | --- |
+| 24 | LinkReset, Disabled, or LinkReset crossing the peer's Disabled | 0 to 69 clocks after a Retrain request, or after a wake from L1, at either endpoint. |
+| 16 | LinkReset or Disabled | 40 to 109 clocks after a wake from L1, with A's adapter messages held for 12 clocks from then on, or B's for 30. |
+| 8 | LinkReset or Disabled | 0 to 139 clocks after reset. |
+
+### Wake from L1 and L2 at every clock
+
+Each `LSM-11_wake_sweep_*` case runs 140 timings, each from a fresh start, for one
+format: both ends ask for PM, and 0 to 139 clocks later one of them asks for Active
+again. The wake so falls before, during, and after PM entry of each vLSM, the Adapter,
+and RDI. Every timing must return to Active without an error and pass traffic.
+
+| Cases | PM request | Wake |
+| --- | --- | --- |
+| 20 | Both vLSMs L2, CXL.io L2, cachemem L2, CXL.io L2 with cachemem L1, or both L1 | From either endpoint. |
+| 4 | Both vLSMs L2 or both L1 | From the DP, with `lp_rx_active_sts` 30 clocks late and the UP asking for Active only 250 clocks later. |
+
+The link harness also checks in every suite that a vLSM enters Active only with its
+receiver handshake complete. Its check that the Adapter enters PM only above vLSMs in PM
+now allows a vLSM that has just woken, as the agreed entry cannot be taken back.
 
 ## End-to-end scenarios
 
@@ -136,10 +164,10 @@ Each stream exceeds the plan's 256-flit target in every seed.
 
 | Seed | F68-12 accepted per stream (io A→B, io B→A, cm A→B, cm B→A) | Flushed | Transitions (retrain / PM / LinkReset / Disabled) |
 | --- | --- | --- | --- |
-| 1 | 312, 347, 339, 336 | 52 | 4 / 4 / 3 / 4 |
-| 7 | 319, 338, 318, 339 | 85 | 1 / 4 / 5 / 7 |
-| 42 | 358, 387, 362, 356 | 46 | 9 / 2 / 2 / 3 |
-| 2026 | 367, 364, 359, 345 | 37 | 5 / 4 / 2 / 4 |
+| 1 | 305, 328, 304, 321 | 93 | 3 / 1 / 7 / 5 |
+| 7 | 345, 346, 349, 339 | 71 | 5 / 3 / 9 / 3 |
+| 42 | 357, 350, 358, 353 | 43 | 7 / 3 / 5 / 3 |
+| 2026 | 387, 373, 376, 357 | 30 | 5 / 5 / 2 / 4 |
 
 The wire monitor decodes the packed stream itself and compares every flit with
 the reference model. It also fails if padding is nonzero, a stream is left open
@@ -302,6 +330,35 @@ request in L1 is followed by a real one, as the other side could not notice (RDI
 | `reset_after_TX_beat_3` had no abort | 1 accepted flit counted as flushed | Per-stream abort accounting is now explicit. |
 
 ## RTL issues found and fixed during verification
+
+Found by requesting LinkReset and Disabled at every clock:
+
+- The adapter controller forgot a LinkReset or Disabled request it had already sent
+  if RDI entered Retrain before the response, so the response raised
+  `ERR_SB_PROTOCOL` and a clean link ended in LinkError. It now enters the state.
+- A LinkReset or Disabled request sent in the clock in which RDI returned to Active was
+  overwritten by that state change, with the same result. RDI leaving a PM state for
+  Retrain had the same pattern; it was reordered as a precaution, as no test failed on it.
+- A controller in LinkReset did not follow RDI into a Disabled requested by the peer,
+  so the link could stay down.
+- After its Status{Active} the DP treated the UP's PM request as `ERR_ALMP` if its own
+  vLSM was not Active yet, which happens when its protocol layer asks for LinkReset or
+  Disabled in between. It now answers PMNAK.
+- A LinkReset or Disabled request during the first Active entry stopped the adapter from
+  requesting Active, so its peer ended in `ERR_TIMEOUT`. It now completes the entry and
+  goes down from Active.
+- The DP rejected a PM request that arrived right behind the UP's Active response, before
+  its own last step to Active, with `ERR_SB_PROTOCOL`. It now answers it once Active.
+
+Found by waking the link at every clock of a PM entry:
+
+- A vLSM in L2 below which the Adapter stayed Active, because the other vLSM was still
+  Active or the wake came just before the Adapter followed, could not return to Active.
+  A peer's wake request there was an `ERR_ALMP`. The vLSM now leaves L2 through Reset on
+  its own and repeats the ALMP handshake, while the other vLSM keeps running.
+- The UP answered a wake request that arrived while it was still closing its receiver for
+  PM, and could later enter Active without opening the receiver again. It now finishes the
+  PM entry first and then wakes.
 
 Found by the PHY and RDI suites while RDI state changes moved to real messages:
 
