@@ -111,6 +111,28 @@ task automatic sweep_down(input bit f68,input int mode,input int e,input logic [
     end
     case_name=name; pass_case("140 timings");
 endtask
+// Endpoint e wakes both vLSMs d clocks after both ends asked for PM (k[0] CXL.io, k[1]
+// cachemem; Active = stays up), each from a fresh start. With a slow receiver (slow
+// clocks), the other end asks for Active only 250 clocks later.
+task automatic sweep_wake(input bit f68,input int e,input logic [3:0] k[2],input int slow=0);
+    automatic string name=$sformatf("LSM-11_wake_sweep_io_%s_cm_%s_%0dB_from_%s",sname(k[0]),sname(k[1]),
+                                    f68 ? 68 : 256,e!=0?"B":"A");
+    if (slow!=0) name={name,"_slow_receiver"};
+    for (int d=0;d<140;d++) begin
+        start_case($sformatf("%s_d%0d",name,d),0);
+        if (f68) adapter_caps_i='{default:64'h82};
+        for (int x=0;x<2;x++) for (int p=0;p<2;p++) rx_sts_delay[x][p]=slow;
+        bring_up();
+        for (int x=0;x<2;x++) for (int p=0;p<2;p++) goal[x][p]=k[p];
+        tick(d);
+        for (int p=0;p<2;p++) goal[e][p]=ST_ACTIVE;
+        if (slow!=0) tick(250);
+        set_goals(ST_ACTIVE); tick(150);          // a wake right at the start may still meet PM entry
+        bring_up(1,4000);
+        traffic_all(2); wait_drained(); tick(8); check_conservation();
+    end
+    case_name=name; pass_case("140 timings");
+endtask
 
 initial begin
     rng=32'h2026;
@@ -360,6 +382,38 @@ initial begin
         bring_up(1,6000);
         assert(sb_log[0].size()>=nadv+6) else $fatal(1,"LSM-11 L2 exit without fresh negotiation");
         traffic_all(8); finish_good();
+    end
+    // Only CXL.io goes to L2 and back: cachemem keeps running, also while CXL.io waits
+    // in Reset, and neither the Adapter nor RDI leaves Active.
+    for (int f=0;f<2;f++) begin
+        int n[2];
+        start_case($sformatf("LSM-11_io_L2_wake_with_cachemem_running_%0dB",f!=0 ? 68 : 256),0);
+        if (f!=0) adapter_caps_i='{default:64'h82};
+        bring_up();
+        goal[0][P_IO]=ST_L2; goal[1][P_IO]=ST_L2;
+        `WAIT_UNTIL(fdi_pl_state_sts_o[0][P_IO]==ST_L2 && fdi_pl_state_sts_o[1][P_IO]==ST_L2, 3000, "io L2")
+        clear_seen(); rx_hold[1][P_IO]=1; goal[0][P_IO]=ST_ACTIVE;
+        `WAIT_UNTIL(fdi_pl_state_sts_o[0][P_IO]==ST_RESET && fdi_pl_state_sts_o[1][P_IO]==ST_RESET, 500, "io Reset")
+        for (int e=0;e<2;e++) begin n[e]=dlv[e][P_CM]; queue_flits(e,P_CM,16); end
+        tick(600);
+        assert(fdi_pl_state_sts_o[0][P_IO]==ST_RESET && dlv[0][P_CM]==n[0]+16 && dlv[1][P_CM]==n[1]+16)
+            else $fatal(1,"LSM-11 cachemem waits for io: %0d %0d of 16",dlv[0][P_CM]-n[0],dlv[1][P_CM]-n[1]);
+        rx_hold[1][P_IO]=0; set_goals(ST_ACTIVE); bring_up();
+        assert(!seen_a[0][ST_L2] && !seen_a[1][ST_L2] && !seen_r[0][ST_L2] && !seen_r[1][ST_L2] &&
+               !seen_a[0][ST_RESET] && !seen_a[1][ST_RESET])
+            else $fatal(1,"LSM-11 Adapter moved with one vLSM");
+        traffic_all(8); finish_good();
+    end
+    for (int f=0;f<2;f++) for (int e=0;e<2;e++) begin
+        sweep_wake(f!=0,e,'{ST_L2,ST_L2});
+        sweep_wake(f!=0,e,'{ST_L2,ST_ACTIVE});
+        sweep_wake(f!=0,e,'{ST_ACTIVE,ST_L2});
+        sweep_wake(f!=0,e,'{ST_L2,ST_L1});
+        sweep_wake(f!=0,e,'{ST_L1,ST_L1});
+    end
+    for (int f=0;f<2;f++) begin
+        sweep_wake(f!=0,0,'{ST_L2,ST_L2},30);
+        sweep_wake(f!=0,0,'{ST_L1,ST_L1},30);
     end
     // ---------------- LSM-12 PM rejection/abort ---------------------------------
     begin

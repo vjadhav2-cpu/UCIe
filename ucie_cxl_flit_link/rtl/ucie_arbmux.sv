@@ -13,7 +13,8 @@
 //     and the adapter only raises pl_inband_pres, pl_rx_active_req, or leaves
 //     a gated state while pl_clk_req=lp_clk_ack=1.
 // vLSM Retrain is not used for Active links (256B mode); L1 exit passes
-// through Retrain. PM entry is initiated only by the Upstream Port.
+// through Retrain and L2 exit through Reset, also while the Adapter stays
+// Active for the other vLSM. PM entry is initiated only by the Upstream Port.
 module ucie_arbmux #(
     parameter bit IS_DP=1,
     parameter int PM_NAK_CYCLES=100,
@@ -48,9 +49,9 @@ module ucie_arbmux #(
     logic [3:0] vst[2],req_seen[2],pm_kind[2];
     pm_t pm[2];
     logic [1:0] enabled,awake,gated,clk_ok,io_up;
-    logic [1:0] saw_nop,req_sent,tx_done,rx_req,rx_on,rx_req_q,pm_blocked,l2_wake,exit_nop;
+    logic [1:0] saw_nop,req_sent,tx_done,rx_req,rx_on,rx_req_q,pm_blocked,l2_wake,l2_exit,exit_nop;
     logic [1:0] sts_act_pend,sts_pmnak_pend,sts_pm_pend,req_act_pend,req_pm_pend;
-    logic [1:0] stallreq,wake_ack,clk_req,inband;
+    logic [1:0] stallreq,wake_ack,clk_req,inband,closing;
     int unsigned pm_timer[2];
     logic adapter_ok_for_tx;
     logic heard_dp,fault_seen;
@@ -75,7 +76,8 @@ module ucie_arbmux #(
                         vst[p]==ST_LINKRESET || vst[p]==ST_DISABLED;
         assign clk_ok[p]=clk_req[p] && lp_clk_ack_i[p];
         assign awake[p]=!gated[p] || (lp_wake_req_i[p] && wake_ack[p]) || clk_ok[p];
-        assign io_up[p]=!(vst[p]==ST_RESET || vst[p]==ST_LINKRESET ||
+        // A vLSM in Reset after its own L2 exit does not hold back the other one.
+        assign io_up[p]=!((vst[p]==ST_RESET && !l2_exit[p]) || vst[p]==ST_LINKRESET ||
                           vst[p]==ST_DISABLED || vst[p]==ST_LINKERROR);
         assign pl_state_sts_o[p]=vst[p];
         assign pl_inband_pres_o[p]=inband[p];
@@ -88,6 +90,7 @@ module ucie_arbmux #(
         assign tx_eligible_o[p]=vst[p]==ST_ACTIVE && (p==P_IO || io_up[P_IO]);
         assign rx_open_o[p]=rx_on[p];
         assign discard_o[p]=vst[p]==ST_LINKRESET || vst[p]==ST_DISABLED || vst[p]==ST_LINKERROR;
+        assign closing[p]=pm[p] inside {PM_CLOSE,PM_CLOSED,PM_SEND};
         assign pm_phase_o[p]=pm[p];
     end
     // FDI TX is closed (at a flit boundary; mid-flit beats are still accepted)
@@ -150,7 +153,7 @@ module ucie_arbmux #(
     assign fault_o=(fault_seen && adapter_state_i!=ST_LINKERROR) ? ERR_NONE : fault_q;
     task automatic clear_lsm(input int p);
         saw_nop[p]<=0; req_sent[p]<=0; tx_done[p]<=0; rx_req[p]<=0; rx_on[p]<=0;
-        pm_blocked[p]<=0; l2_wake[p]<=0; sts_act_pend[p]<=0; sts_pmnak_pend[p]<=0;
+        pm_blocked[p]<=0; l2_wake[p]<=0; l2_exit[p]<=0; sts_act_pend[p]<=0; sts_pmnak_pend[p]<=0;
         sts_pm_pend[p]<=0; req_act_pend[p]<=0; req_pm_pend[p]<=0; pm[p]<=PM_IDLE;
         stallreq[p]<=0; pm_timer[p]<=0; rx_req_q[p]<=0;
     endtask
@@ -199,7 +202,11 @@ module ucie_arbmux #(
                         vst[p]<=ST_LINKRESET; clear_lsm(p); exit_nop[p]<=0;
                     end else if (req_seen[p]==ST_NOP && awake[p]) exit_nop[p]<=1;
                 end else if (adapter_state_i==ST_RESET && !negotiated_i) begin
-                    if (vst[p]!=ST_RESET) begin vst[p]<=ST_RESET; clear_lsm(p); end
+                    if (vst[p]!=ST_RESET || l2_exit[p]) begin
+                        vst[p]<=ST_RESET; clear_lsm(p);
+                        // The protocol may have shown its NOP in this Reset already.
+                        if (vst[p]==ST_RESET) saw_nop[p]<=saw_nop[p];
+                    end
                     inband[p]<=0;
                 end else begin
                     // ---- pl_inband_pres / pl_protocol_vld ---------------------
@@ -210,7 +217,7 @@ module ucie_arbmux #(
                     // ---- received ALMPs for this vLSM ------------------------
                     if (almp_rx_valid_i && a_p_sel[p]) begin
                         if (a_req && a_state==ST_ACTIVE) begin
-                            if (vst[p]==ST_L2 || vst[p]==ST_LINKERROR) fault_q<=ERR_ALMP;
+                            if (vst[p]==ST_LINKERROR) fault_q<=ERR_ALMP;
                             else rx_req[p]<=1;
                         end else if (a_req && a_req_pm) begin
                             // Status{Active} already sent lets the UP go Active and ask
@@ -245,8 +252,9 @@ module ucie_arbmux #(
                         if (vst[p]==ST_RESET) want_clk=1;
                         if (vst[p]!=ST_RESET || clk_ok[p]) rx_req_q[p]<=1;
                     end
-                    if (rx_req[p] && rx_req_q[p] && lp_rx_active_sts_i[p] &&
-                        !sts_act_pend[p] && (vst[p]!=ST_L1)) begin
+                    // While closing for PM the request waits: it wakes the vLSM after.
+                    if (rx_req[p] && rx_req_q[p] && lp_rx_active_sts_i[p] && !closing[p] &&
+                        !sts_act_pend[p] && !(vst[p] inside {ST_L1,ST_L2})) begin
                         sts_act_pend[p]<=1; rx_req[p]<=0;
                     end
                     // ---- per-state behaviour ----------------------------------
@@ -262,12 +270,12 @@ module ucie_arbmux #(
                                 if (vst[p]==ST_RESET) want_clk=1;
                                 if (vst[p]!=ST_RESET || clk_ok[p]) begin
                                     vst[p]<=ST_ACTIVE; req_sent[p]<=0; tx_done[p]<=0;
-                                    saw_nop[p]<=0; pm_blocked[p]<=0;
+                                    saw_nop[p]<=0; pm_blocked[p]<=0; l2_exit[p]<=0;
                                 end
                             end
                         end
                         ST_ACTIVE: begin
-                            if (rx_req[p] && !sts_act_pend[p]) begin
+                            if (rx_req[p] && !sts_act_pend[p] && !closing[p]) begin
                                 sts_act_pend[p]<=1; rx_req[p]<=0; // repeated Request
                             end
                             case (pm[p])
@@ -297,7 +305,7 @@ module ucie_arbmux #(
                                     if (pm_timer[p]>=PM_TIMEOUT_CYCLES-1 && fault_q==ERR_NONE)
                                         fault_q<=ERR_TIMEOUT;
                                 end
-                                PM_CLOSE: if (rx_empty_i[p] && !rx_req[p] && !sts_act_pend[p]) begin
+                                PM_CLOSE: if (rx_empty_i[p] && !sts_act_pend[p]) begin
                                     rx_req_q[p]<=0; rx_on[p]<=0; pm[p]<=PM_CLOSED;
                                 end
                                 PM_CLOSED: if (!lp_rx_active_sts_i[p]) begin
@@ -317,14 +325,19 @@ module ucie_arbmux #(
                             if (req_seen[p]==ST_ACTIVE) begin vst[p]<=ST_ACTIVE; pm_blocked[p]<=0; end
                         end
                         ST_L1, ST_L2: begin
-                            // L1 exit through Retrain, locally or on Request{Active}.
-                            if ((rx_req[p] || req_seen[p]==ST_ACTIVE) && vst[p]==ST_L1) begin
+                            // Exit locally or on Request{Active}: L1 through Retrain, L2
+                            // through Reset. An Adapter in L2 is woken first and resets
+                            // every vLSM itself.
+                            if (vst[p]==ST_L2 && adapter_state_i==ST_L2) begin
+                                if (req_seen[p]==ST_ACTIVE) l2_wake[p]<=1;
+                            end else if (rx_req[p] || req_seen[p]==ST_ACTIVE) begin
                                 want_clk=1;
                                 if (clk_ok[p]) begin
-                                    vst[p]<=ST_RETRAIN; req_sent[p]<=0; tx_done[p]<=0;
+                                    vst[p]<=vst[p]==ST_L2 ? ST_RESET : ST_RETRAIN;
+                                    l2_exit[p]<=vst[p]==ST_L2; l2_wake[p]<=0;
+                                    req_sent[p]<=0; tx_done[p]<=0; saw_nop[p]<=0;
                                 end
                             end
-                            if (vst[p]==ST_L2 && req_seen[p]==ST_ACTIVE) l2_wake[p]<=1;
                         end
                         default: ;
                     endcase

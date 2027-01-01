@@ -1,6 +1,6 @@
 # Test results
 
-Validation date: 2026-12-30. Simulator: Verilator 5.054, `--assert`
+Validation date: 2027-01-01. Simulator: Verilator 5.054, `--assert`
 enabled, fatal-on-warning retained. Plan: [ADAPTER_TEST_PLAN.md](ADAPTER_TEST_PLAN.md).
 
 **Tested digital profile:** UCIe 1.0 Standard 256-byte Format 4 (CXL 256B) and
@@ -21,7 +21,7 @@ LinkError residency similarly reduced).
 | Shared sideband unit suite | 7 cases passed. |
 | PHY suite (PHY-01..17), seeds 1, 7, 42, 2026 | 691 cases passed per seed. |
 | Capability suite (CAP-01..16) | 92 cases passed: 21 peer profiles accepted, 33 rejected, plus FinCap/message/timeout/reset cases. |
-| State suite (LSM-01..15) | 107 cases passed. |
+| State suite (LSM-01..15) | 133 cases passed. |
 | Arbitration suite (ARB-01..11) | 43 cases passed. |
 | ALMP suite (ALMP-01..12) | 39 cases passed. |
 | Link suite, seeds 1, 7, 42, 2026 | 49 cases passed per seed (41 original + E2E-01..08). |
@@ -31,8 +31,8 @@ LinkError residency similarly reduced).
 | Waveform run (`make trace`, link seed 1) | 49 cases passed; `build/cxl_flit_link.vcd` generated. |
 | Reused FIFO and CRC generator | Byte-for-byte identical to the original repository files. |
 
-`make test` completed with exit status 0 with **4,171
-passing case executions** (7 + 7 + 92 + 107 + 43 + 39 + 4 × 691 + 4 × 49 + 4 × 95 + 4 × 134). No assertion
+`make test` completed with exit status 0 with **4,197
+passing case executions** (7 + 7 + 92 + 133 + 43 + 39 + 4 × 691 + 4 × 49 + 4 × 95 + 4 × 134). No assertion
 failed and no watchdog expired.
 
 ## Plan traceability
@@ -61,7 +61,7 @@ failed and no watchdog expired.
 | LSM-08 | 53 cases | Concurrent LinkReset/Disabled/LinkError/Retrain/PM requests. 48 of them are sweeps, see [below](#linkreset-and-disabled-at-every-clock). |
 | LSM-09 | 7 cases | `rx_active_sts` held low per protocol and endpoint; LinkReset request dropped or delayed; contradicting response. |
 | LSM-10 | 2 cases | No stale capability or Active-entry message across PHY reset. |
-| LSM-11, LSM-12 | 7 cases | L1 wake from A, B, both; L2 and Reset exit; vLSM PMNAK with DP traffic; PM aborted by new work; Adapter PMNAK. |
+| LSM-11, LSM-12 | 33 cases | L1 wake from A, B, both; L2 and Reset exit; CXL.io in L2 and back while cachemem keeps running; 24 wake sweeps, see [below](#wake-from-l1-and-l2-at-every-clock); vLSM PMNAK with DP traffic; PM aborted by new work; Adapter PMNAK. |
 | LSM-13 | `LSM-13_repeated_transitions` | 10 iterations each of Retrain, LinkReset, and PM per initiator (A, B) and of Disabled per initiator. |
 | LSM-14 | 4 `LSM-14_crc_error_*` | CRC error per direction and protocol, then recovery. |
 | LSM-15 | 2 cases | Slow clock acknowledgment at startup; wake withheld in L1. |
@@ -107,6 +107,22 @@ cross) on both sides without an error, then bring the link up again and pass tra
 | 16 | LinkReset or Disabled | 40 to 109 clocks after a wake from L1, with A's adapter messages held for 12 clocks from then on, or B's for 30. |
 | 8 | LinkReset or Disabled | 0 to 139 clocks after reset. |
 
+### Wake from L1 and L2 at every clock
+
+Each `LSM-11_wake_sweep_*` case runs 140 timings, each from a fresh start, for one
+format: both ends ask for PM, and 0 to 139 clocks later one of them asks for Active
+again. The wake so falls before, during, and after PM entry of each vLSM, the Adapter,
+and RDI. Every timing must return to Active without an error and pass traffic.
+
+| Cases | PM request | Wake |
+| --- | --- | --- |
+| 20 | Both vLSMs L2, CXL.io L2, cachemem L2, CXL.io L2 with cachemem L1, or both L1 | From either endpoint. |
+| 4 | Both vLSMs L2 or both L1 | From the DP, with `lp_rx_active_sts` 30 clocks late and the UP asking for Active only 250 clocks later. |
+
+The link harness also checks in every suite that a vLSM enters Active only with its
+receiver handshake complete. Its check that the Adapter enters PM only above vLSMs in PM
+now allows a vLSM that has just woken, as the agreed entry cannot be taken back.
+
 ## End-to-end scenarios
 
 | Case | Seed 1 per-stream accepted (A→B / B→A) | Result |
@@ -148,10 +164,10 @@ Each stream exceeds the plan's 256-flit target in every seed.
 
 | Seed | F68-12 accepted per stream (io A→B, io B→A, cm A→B, cm B→A) | Flushed | Transitions (retrain / PM / LinkReset / Disabled) |
 | --- | --- | --- | --- |
-| 1 | 312, 347, 339, 336 | 52 | 4 / 4 / 3 / 4 |
-| 7 | 319, 338, 318, 339 | 85 | 1 / 4 / 5 / 7 |
-| 42 | 358, 387, 362, 356 | 46 | 9 / 2 / 2 / 3 |
-| 2026 | 367, 364, 359, 345 | 37 | 5 / 4 / 2 / 4 |
+| 1 | 305, 328, 304, 321 | 93 | 3 / 1 / 7 / 5 |
+| 7 | 345, 346, 349, 339 | 71 | 5 / 3 / 9 / 3 |
+| 42 | 357, 350, 358, 353 | 43 | 7 / 3 / 5 / 3 |
+| 2026 | 387, 373, 376, 357 | 30 | 5 / 5 / 2 / 4 |
 
 The wire monitor decodes the packed stream itself and compares every flit with
 the reference model. It also fails if padding is nonzero, a stream is left open
@@ -334,6 +350,16 @@ Found by requesting LinkReset and Disabled at every clock:
 - The DP rejected a PM request that arrived right behind the UP's Active response, before
   its own last step to Active, with `ERR_SB_PROTOCOL`. It now answers it once Active.
 
+Found by waking the link at every clock of a PM entry:
+
+- A vLSM in L2 below which the Adapter stayed Active, because the other vLSM was still
+  Active or the wake came just before the Adapter followed, could not return to Active.
+  A peer's wake request there was an `ERR_ALMP`. The vLSM now leaves L2 through Reset on
+  its own and repeats the ALMP handshake, while the other vLSM keeps running.
+- The UP answered a wake request that arrived while it was still closing its receiver for
+  PM, and could later enter Active without opening the receiver again. It now finishes the
+  PM entry first and then wakes.
+
 Found by the PHY and RDI suites while RDI state changes moved to real messages:
 
 - The responder released the stall between queuing its answer and sending it.
@@ -379,13 +405,6 @@ make trace
 ```
 
 Logs are written under `build/` (see the [README](README.md) for the list).
-
-## Known issue
-
-A vLSM leaves L2 only through a Reset of the Adapter. If one vLSM reaches L2 while the
-other stays Active, or both are asked to wake just before the Adapter follows them into
-L2, the Adapter stays Active and the vLSM cannot return to Active. LinkReset recovers
-the link. The suites only wake the link from L2 after RDI has reached L2.
 
 ## Not claimed
 

@@ -162,7 +162,7 @@ int grant_cyc[2][$];
 int nop_wire[2];
 // coverage: transitions per layer [from][to]
 int cov_v[16][16],cov_a[16][16],cov_r[16][16];
-bit prev_clk_ok[2][2],prev_rxreq[2][2];
+bit prev_clk_ok[2][2],prev_rxreq[2][2],woken[2][2];
 logic [3:0] prev_v[2][2],prev_a[2],prev_r[2],prev2_a[2],prev2_r[2];
 string trace[$];
 bit check_hierarchy=1;
@@ -456,10 +456,16 @@ always @(posedge clk) begin
                         assert(adapter_state_o[e] inside {ST_ACTIVE,ST_PMNAK,ST_RETRAIN} ||
                                prev_a[e] inside {ST_ACTIVE,ST_PMNAK,ST_RETRAIN})
                             else $fatal(1,"%s: vLSM Active above Adapter %s",case_name,sname(adapter_state_o[e]));
-                    // Adapter PM entry only after every enabled vLSM is in PM.
+                    if (v==ST_ACTIVE && prev_v[e][p] inside {ST_RESET,ST_RETRAIN})
+                        assert(fdi_pl_rx_active_req_o[e][p] && fdi_lp_rx_active_sts_i[e][p])
+                            else $fatal(1,"%s: vLSM %0d/%0d Active with its receiver closed",case_name,e,p);
+                    // Adapter PM entry only after every enabled vLSM is in PM. One may
+                    // have woken since: the agreed entry still completes before the exit.
+                    if (prev_v[e][p] inside {ST_L1,ST_L2} && v inside {ST_RESET,ST_RETRAIN}) woken[e][p]=1;
+                    else if (v!=prev_v[e][p]) woken[e][p]=0;
                     if (adapter_state_o[e] inside {ST_L1,ST_L2} && !(prev_a[e] inside {ST_L1,ST_L2}) &&
                         fdi_pl_protocol_vld_o[e][p])
-                        assert(v inside {ST_L1,ST_L2})
+                        assert(v inside {ST_L1,ST_L2} || woken[e][p])
                             else $fatal(1,"%s: Adapter PM while vLSM %s",case_name,sname(v));
                     if (prev2_a[e]==ST_LINKERROR && prev_a[e]==ST_LINKERROR && adapter_state_o[e]==ST_LINKERROR)
                         assert(v==ST_LINKERROR) else $fatal(1,"%s: LinkError not propagated to vLSM",case_name);
